@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import '../../../core/theme/app_colors.dart';
+import '../../../core/l10n/app_localizations.dart';
 import '../../../core/services/services.dart';
-import '../../../data/models/models.dart';
+import '../../../core/theme/app_colors.dart';
 import '../../../shared/providers/providers.dart';
 import 'provider_home_screen.dart';
 
-/// Screen for new service providers to register their service.
+/// "Complete your provider profile" screen. The phone is already verified at
+/// login (the backend takes it from the JWT), so this only collects vehicle
+/// details and creates the profile.
 class ProviderRegistrationScreen extends StatefulWidget {
   const ProviderRegistrationScreen({super.key});
 
@@ -17,7 +19,7 @@ class ProviderRegistrationScreen extends StatefulWidget {
 class _ProviderRegistrationScreenState extends State<ProviderRegistrationScreen> {
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
-  final _phoneController = TextEditingController();
+  late final TextEditingController _phoneController;
   final _plateController = TextEditingController();
   final _radiusController = TextEditingController(text: '20');
 
@@ -26,6 +28,14 @@ class _ProviderRegistrationScreenState extends State<ProviderRegistrationScreen>
   String? _errorMessage;
 
   final List<String> _vehicleTypes = ['Flatbed', 'TowTruck', 'Crane', 'Recovery'];
+
+  @override
+  void initState() {
+    super.initState();
+    // Phone comes from the logged-in identity.
+    final auth = context.read<AuthService>();
+    _phoneController = TextEditingController(text: auth.phone ?? '');
+  }
 
   @override
   void dispose() {
@@ -39,27 +49,30 @@ class _ProviderRegistrationScreenState extends State<ProviderRegistrationScreen>
   Future<void> _handleRegistration() async {
     if (!_formKey.currentState!.validate()) return;
 
+    final l10n = AppLocalizations.of(context);
+    final appState = context.read<AppState>();
+    final auth = context.read<AuthService>();
+    final location = appState.currentLocation;
+
+    if (location == null) {
+      setState(() {
+        _errorMessage = l10n.unableToGetLocation;
+      });
+      return;
+    }
+
+    final phone = _phoneController.text.trim();
+
     setState(() {
       _isLoading = true;
       _errorMessage = null;
     });
 
     try {
-      final appState = context.read<AppState>();
-      final location = appState.currentLocation;
-
-      if (location == null) {
-        setState(() {
-          _errorMessage = 'Unable to get your location. Please enable location services.';
-          _isLoading = false;
-        });
-        return;
-      }
-
-      // Register provider via API
+      // Create the provider profile (backend returns a fresh JWT with providerId).
       final provider = await appState.apiService.createProvider(
         name: _nameController.text.trim(),
-        phoneNumber: _phoneController.text.trim(),
+        phoneNumber: phone,
         vehicleType: _selectedVehicleType,
         vehiclePlate: _plateController.text.trim(),
         latitude: location.latitude,
@@ -67,25 +80,34 @@ class _ProviderRegistrationScreenState extends State<ProviderRegistrationScreen>
         serviceRadiusKm: double.tryParse(_radiusController.text) ?? 20.0,
       );
 
+      // Persist the new token + remember the provider role.
+      await auth.completeRegistration(provider);
+
       if (mounted) {
-        // Show success and navigate to provider home with the new provider ID
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Welcome, ${provider.name}! Your service is registered.'),
+            content: Text(
+                '${l10n.welcomeRegistered}\n${l10n.registrationPendingApproval}'),
             backgroundColor: AppColors.success,
+            duration: const Duration(seconds: 6),
           ),
         );
 
-        final providerId = int.tryParse(provider.id);
         Navigator.of(context).pushReplacement(
           MaterialPageRoute(
-            builder: (context) => ProviderHomeScreen(providerId: providerId),
+            builder: (context) =>
+                ProviderHomeScreen(providerId: auth.providerId),
           ),
         );
       }
     } catch (e) {
+      // Never surface the exception itself: it folds in the backend body, which
+      // can be a whole ProblemDetails blob (traceId + validation map).
+      debugPrint('Error registering provider: $e');
+      if (!mounted) return;
       setState(() {
-        _errorMessage = 'Registration failed: $e';
+        _errorMessage =
+            e is ApiException ? l10n.registrationFailed : l10n.noConnection;
         _isLoading = false;
       });
     }
@@ -93,20 +115,21 @@ class _ProviderRegistrationScreenState extends State<ProviderRegistrationScreen>
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final colorScheme = Theme.of(context).colorScheme;
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
-        backgroundColor: AppColors.surface,
+        backgroundColor: colorScheme.surface,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: AppColors.textPrimary),
+          icon: Icon(Icons.arrow_back, color: colorScheme.onSurface),
           onPressed: () => Navigator.of(context).pop(),
         ),
-        title: const Text(
-          'Register Your Service',
+        title: Text(
+          l10n.registerYourService,
           style: TextStyle(
-            fontFamily: 'Outfit',
-            color: AppColors.textPrimary,
+            color: colorScheme.onSurface,
             fontWeight: FontWeight.w600,
           ),
         ),
@@ -143,24 +166,22 @@ class _ProviderRegistrationScreenState extends State<ProviderRegistrationScreen>
                       ),
                     ),
                     const SizedBox(width: 16),
-                    const Expanded(
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Join Saaed',
-                            style: TextStyle(
-                              fontFamily: 'Outfit',
+                            l10n.joinSaaed,
+                            style: const TextStyle(
                               fontSize: 20,
                               fontWeight: FontWeight.w700,
                               color: Colors.white,
                             ),
                           ),
-                          SizedBox(height: 4),
+                          const SizedBox(height: 4),
                           Text(
-                            'Register your towing service and start receiving job requests',
-                            style: TextStyle(
-                              fontFamily: 'Outfit',
+                            l10n.registerAndReceiveJobs,
+                            style: const TextStyle(
                               fontSize: 13,
                               color: Colors.white70,
                             ),
@@ -200,18 +221,18 @@ class _ProviderRegistrationScreenState extends State<ProviderRegistrationScreen>
               ],
 
               // Personal Information Section
-              _buildSectionTitle('Personal Information'),
+              _buildSectionTitle(l10n.personalInfo),
               const SizedBox(height: 16),
 
               // Name field
               _buildTextField(
                 controller: _nameController,
-                label: 'Full Name',
-                hint: 'Enter your full name',
+                label: l10n.fullName,
+                hint: l10n.enterFullName,
                 icon: Icons.person,
                 validator: (value) {
                   if (value == null || value.trim().isEmpty) {
-                    return 'Please enter your name';
+                    return l10n.pleaseEnterName;
                   }
                   return null;
                 },
@@ -219,16 +240,17 @@ class _ProviderRegistrationScreenState extends State<ProviderRegistrationScreen>
 
               const SizedBox(height: 16),
 
-              // Phone field
+              // Phone field — verified identity, taken from the JWT (read-only)
               _buildTextField(
                 controller: _phoneController,
-                label: 'Phone Number',
-                hint: '+971 XX XXX XXXX',
+                label: l10n.phoneNumber,
+                hint: '+968 XXXX XXXX',
                 icon: Icons.phone,
                 keyboardType: TextInputType.phone,
+                readOnly: true,
                 validator: (value) {
                   if (value == null || value.trim().isEmpty) {
-                    return 'Please enter your phone number';
+                    return l10n.pleaseEnterPhone;
                   }
                   return null;
                 },
@@ -237,28 +259,29 @@ class _ProviderRegistrationScreenState extends State<ProviderRegistrationScreen>
               const SizedBox(height: 32),
 
               // Vehicle Information Section
-              _buildSectionTitle('Vehicle Information'),
+              _buildSectionTitle(l10n.vehicleInfo),
               const SizedBox(height: 16),
 
               // Vehicle type dropdown
               Container(
                 decoration: BoxDecoration(
-                  color: AppColors.surface,
+                  color: colorScheme.surface,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: AppColors.border),
+                  border: Border.all(color: colorScheme.outline),
                 ),
                 child: DropdownButtonFormField<String>(
-                  value: _selectedVehicleType,
-                  decoration: const InputDecoration(
-                    labelText: 'Vehicle Type',
-                    prefixIcon: Icon(Icons.local_shipping),
+                  initialValue: _selectedVehicleType,
+                  decoration: InputDecoration(
+                    labelText: l10n.vehicleType,
+                    prefixIcon: const Icon(Icons.local_shipping),
                     border: InputBorder.none,
-                    contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 12),
                   ),
                   items: _vehicleTypes.map((type) {
                     return DropdownMenuItem(
                       value: type,
-                      child: Text(_getVehicleDisplayName(type)),
+                      child: Text(_getVehicleDisplayName(l10n, type)),
                     );
                   }).toList(),
                   onChanged: (value) {
@@ -274,12 +297,12 @@ class _ProviderRegistrationScreenState extends State<ProviderRegistrationScreen>
               // Vehicle plate field
               _buildTextField(
                 controller: _plateController,
-                label: 'Vehicle Plate',
-                hint: 'e.g., Dubai A 12345',
+                label: l10n.vehiclePlate,
+                hint: '1234 A',
                 icon: Icons.confirmation_number,
                 validator: (value) {
                   if (value == null || value.trim().isEmpty) {
-                    return 'Please enter your vehicle plate';
+                    return l10n.pleaseEnterPlate;
                   }
                   return null;
                 },
@@ -290,17 +313,17 @@ class _ProviderRegistrationScreenState extends State<ProviderRegistrationScreen>
               // Service radius field
               _buildTextField(
                 controller: _radiusController,
-                label: 'Service Radius (km)',
-                hint: 'Maximum distance you can travel',
+                label: l10n.serviceRadius,
+                hint: '20',
                 icon: Icons.radar,
                 keyboardType: TextInputType.number,
                 validator: (value) {
                   if (value == null || value.trim().isEmpty) {
-                    return 'Please enter service radius';
+                    return l10n.pleaseEnterRadius;
                   }
                   final radius = double.tryParse(value);
                   if (radius == null || radius <= 0) {
-                    return 'Please enter a valid radius';
+                    return l10n.pleaseEnterValidRadius;
                   }
                   return null;
                 },
@@ -325,9 +348,9 @@ class _ProviderRegistrationScreenState extends State<ProviderRegistrationScreen>
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text(
-                                'Your Current Location',
-                                style: TextStyle(
+                              Text(
+                                l10n.yourCurrentLocation,
+                                style: const TextStyle(
                                   fontWeight: FontWeight.w600,
                                   color: AppColors.info,
                                 ),
@@ -335,7 +358,7 @@ class _ProviderRegistrationScreenState extends State<ProviderRegistrationScreen>
                               Text(
                                 appState.currentLocation != null
                                     ? '${appState.currentLocation!.latitude.toStringAsFixed(4)}, ${appState.currentLocation!.longitude.toStringAsFixed(4)}'
-                                    : 'Getting location...',
+                                    : l10n.gettingLocation,
                                 style: TextStyle(
                                   fontSize: 12,
                                   color: AppColors.info.withValues(alpha: 0.8),
@@ -378,10 +401,9 @@ class _ProviderRegistrationScreenState extends State<ProviderRegistrationScreen>
                             strokeWidth: 2,
                           ),
                         )
-                      : const Text(
-                          'Register My Service',
-                          style: TextStyle(
-                            fontFamily: 'Outfit',
+                      : Text(
+                          l10n.register,
+                          style: const TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w600,
                           ),
@@ -394,11 +416,10 @@ class _ProviderRegistrationScreenState extends State<ProviderRegistrationScreen>
               // Terms text
               Center(
                 child: Text(
-                  'By registering, you agree to our Terms of Service',
+                  l10n.termsRegistration,
                   style: TextStyle(
-                    fontFamily: 'Outfit',
                     fontSize: 12,
-                    color: AppColors.textTertiary,
+                    color: colorScheme.onSurfaceVariant,
                   ),
                   textAlign: TextAlign.center,
                 ),
@@ -415,11 +436,10 @@ class _ProviderRegistrationScreenState extends State<ProviderRegistrationScreen>
   Widget _buildSectionTitle(String title) {
     return Text(
       title,
-      style: const TextStyle(
-        fontFamily: 'Outfit',
+      style: TextStyle(
         fontSize: 18,
         fontWeight: FontWeight.w700,
-        color: AppColors.textPrimary,
+        color: Theme.of(context).colorScheme.onSurface,
       ),
     );
   }
@@ -431,24 +451,32 @@ class _ProviderRegistrationScreenState extends State<ProviderRegistrationScreen>
     required IconData icon,
     TextInputType? keyboardType,
     String? Function(String?)? validator,
+    bool readOnly = false,
   }) {
+    final colorScheme = Theme.of(context).colorScheme;
     return TextFormField(
       controller: controller,
       keyboardType: keyboardType,
       validator: validator,
+      readOnly: readOnly,
       decoration: InputDecoration(
         labelText: label,
         hintText: hint,
         prefixIcon: Icon(icon),
+        suffixIcon: readOnly
+            ? const Icon(Icons.lock_outline, size: 18)
+            : null,
         filled: true,
-        fillColor: AppColors.surface,
+        fillColor: readOnly
+            ? colorScheme.surfaceContainerHighest
+            : colorScheme.surface,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
-          borderSide: BorderSide(color: AppColors.border),
+          borderSide: BorderSide(color: colorScheme.outline),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
-          borderSide: BorderSide(color: AppColors.border),
+          borderSide: BorderSide(color: colorScheme.outline),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
@@ -462,16 +490,16 @@ class _ProviderRegistrationScreenState extends State<ProviderRegistrationScreen>
     );
   }
 
-  String _getVehicleDisplayName(String type) {
+  String _getVehicleDisplayName(AppLocalizations l10n, String type) {
     switch (type) {
       case 'Flatbed':
-        return '🚛 Flatbed';
+        return '🚛 ${l10n.flatbed}';
       case 'TowTruck':
-        return '🚗 Tow Truck';
+        return '🚗 ${l10n.towTruck}';
       case 'Crane':
-        return '🏗️ Crane';
+        return '🏗️ ${l10n.crane}';
       case 'Recovery':
-        return '🔧 Recovery';
+        return '🔧 ${l10n.recovery}';
       default:
         return type;
     }

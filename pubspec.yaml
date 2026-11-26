@@ -21,13 +21,31 @@ dependencies:
   
   # State Management
   provider: ^6.1.2
-  
+
+  # Fonts (Atkinson Hyperlegible + Inter) fetched & cached at runtime
+  google_fonts: ^6.2.1
+
   # Utilities
   uuid: ^4.5.1
   intl: ^0.20.2
   
   # HTTP
   http: ^1.2.0
+
+  # Realtime (SignalR push from ASP.NET Core)
+  signalr_netcore: ^1.4.4
+
+  # Secure JWT token storage (Keychain / Keystore)
+  flutter_secure_storage: ^9.2.2
+
+  # Launch external navigation (Google/Apple Maps) + phone dialer
+  url_launcher: ^6.3.0
+
+  # Vehicle photo attachment (camera / gallery)
+  image_picker: ^1.1.2
+  flutter_local_notifications: ^22.3.3
+  flutter_foreground_task: ^10.0.0
+  share_plus: ^12.0.2
 
 dev_dependencies:
   flutter_test:

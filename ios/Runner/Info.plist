@@ -51,5 +51,34 @@
 	<string>Saaed needs your location to provide real-time tracking of towing service.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>Saaed needs your location to find nearby towing services and provide real-time tracking.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Saaed needs access to your photo library so you can attach a photo of your vehicle to a service request.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Saaed needs the camera so you can take a photo of your vehicle for a service request.</string>
+	<!-- url_launcher: allow opening the phone dialer and maps apps -->
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>tel</string>
+		<string>https</string>
+		<string>maps</string>
+		<string>comgooglemaps</string>
+	</array>
+	<!-- flutter_foreground_task: iOS has no ongoing-notification or foreground
+	     service equivalent, so trip updates are plain local notifications and
+	     the background task is only allowed to refresh them. -->
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>com.pravera.flutter_foreground_task.refresh</string>
+	</array>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>fetch</string>
+	</array>
+	<!-- Supported languages (English + Arabic) -->
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>ar</string>
+	</array>
 </dict>
 </plist>

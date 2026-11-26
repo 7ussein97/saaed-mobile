@@ -1,25 +1,29 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import '../../core/constants/app_constants.dart';
+import '../../core/l10n/app_localizations.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/services/routing_service.dart';
 import '../../data/models/models.dart';
 
 /// Reusable map widget using OpenStreetMap (free).
-/// 
+///
 /// Features:
 /// - User location marker
-/// - Provider location marker with live updates
-/// - Pickup location marker for car position
-/// - Route visualization (simplified)
-/// - Customizable markers
-/// 
-/// TODO: Add route polylines when integrating with OSRM routing service
+/// - Provider location marker with live updates (smoothly interpolated,
+///   rotated by travel bearing)
+/// - Pickup and drop-off markers
+/// - OSRM route polyline with distance/ETA card and auto fit-bounds
+/// - Animated camera moves
+/// - Dark map tiles when the app theme is dark
 class AppMap extends StatefulWidget {
   final LocationModel? userLocation;
   final LocationModel? providerLocation;
   final LocationModel? pickupLocation;
+  final LocationModel? dropoffLocation;
   final List<ServiceProviderModel>? nearbyProviders;
   final bool showUserMarker;
   final bool showProviderMarker;
@@ -33,11 +37,30 @@ class AppMap extends StatefulWidget {
   final void Function(RouteResult route)? onRouteCalculated;
   final MapController? mapController;
 
+  /// Explicit route endpoints. When both are set (and [showRoute] is true),
+  /// the route is drawn between them and the camera auto-fits to include the
+  /// whole route. When null, falls back to provider -> pickup routing.
+  final LocationModel? routeStart;
+  final LocationModel? routeEnd;
+
+  /// When true, a floating button overlay lets the user toggle the map between
+  /// minimized (compact, fixed height) and maximized (fills its parent).
+  /// The widget reports the state back via [onExpandedChanged] so the parent
+  /// screen can resize the slot.
+  final bool minimizable;
+  final void Function(bool isExpanded)? onExpandedChanged;
+  final bool initiallyExpanded;
+
+  /// When true, the camera animates to keep the provider marker in view as its
+  /// location updates (used on the customer tracking screen).
+  final bool followProvider;
+
   const AppMap({
     super.key,
     this.userLocation,
     this.providerLocation,
     this.pickupLocation,
+    this.dropoffLocation,
     this.nearbyProviders,
     this.showUserMarker = true,
     this.showProviderMarker = true,
@@ -50,6 +73,12 @@ class AppMap extends StatefulWidget {
     this.onMapTap,
     this.onRouteCalculated,
     this.mapController,
+    this.routeStart,
+    this.routeEnd,
+    this.minimizable = false,
+    this.onExpandedChanged,
+    this.initiallyExpanded = true,
+    this.followProvider = false,
   });
 
   @override
@@ -57,53 +86,167 @@ class AppMap extends StatefulWidget {
 }
 
 class _AppMapState extends State<AppMap> with TickerProviderStateMixin {
+  static const Duration _cameraAnimDuration = Duration(milliseconds: 600);
+  static const Duration _markerAnimDuration = Duration(milliseconds: 1000);
+
   late MapController _mapController;
+  late final AnimationController _markerAnimController;
+  AnimationController? _cameraAnimController;
+
   List<LatLng>? _routePoints;
   RouteResult? _routeInfo;
   bool _isLoadingRoute = false;
   String? _lastRouteKey;
+  String? _lastFitKey;
   bool _hasUserInteracted = false;
-  
+  bool _mapReady = false;
+  late bool _isExpanded;
+
+  // Provider marker interpolation between GPS updates.
+  LatLng? _markerFrom;
+  LatLng? _markerTo;
+  double? _providerBearing;
+
   @override
   void initState() {
     super.initState();
     _mapController = widget.mapController ?? MapController();
+    _isExpanded = widget.initiallyExpanded;
+    _markerAnimController =
+        AnimationController(vsync: this, duration: _markerAnimDuration)
+          ..addListener(() {
+            if (mounted) setState(() {});
+          });
     _fetchRouteIfNeeded();
   }
 
   @override
+  void dispose() {
+    _cameraAnimController?.dispose();
+    _markerAnimController.dispose();
+    super.dispose();
+  }
+
+  void _toggleExpanded() {
+    setState(() => _isExpanded = !_isExpanded);
+    widget.onExpandedChanged?.call(_isExpanded);
+  }
+
+  /// Effective route endpoints: explicit routeStart/routeEnd when both are
+  /// set, otherwise the legacy provider -> pickup pair.
+  LocationModel? get _routeStart =>
+      widget.routeStart != null && widget.routeEnd != null
+          ? widget.routeStart
+          : widget.providerLocation;
+
+  LocationModel? get _routeEnd =>
+      widget.routeStart != null && widget.routeEnd != null
+          ? widget.routeEnd
+          : widget.userLocation;
+
+  bool get _hasExplicitRoute =>
+      widget.routeStart != null && widget.routeEnd != null;
+
+  @override
   void didUpdateWidget(AppMap oldWidget) {
     super.didUpdateWidget(oldWidget);
-    
-    // Only auto-move camera on first load or if explicitly requested
-    // When preserveCameraPosition is true, let user control the map freely
-    if (!widget.preserveCameraPosition && !_hasUserInteracted) {
-      // Animate to provider location when it updates
-      if (widget.providerLocation != null &&
-          oldWidget.providerLocation?.latitude != widget.providerLocation!.latitude) {
-        _animateToLocation(widget.providerLocation!.toLatLng());
+
+    final newLoc = widget.providerLocation;
+    final oldLoc = oldWidget.providerLocation;
+    final providerMoved = newLoc != null &&
+        oldLoc != null &&
+        (oldLoc.latitude != newLoc.latitude ||
+            oldLoc.longitude != newLoc.longitude);
+
+    if (providerMoved) {
+      final from = _providerMarkerPoint ?? oldLoc.toLatLng();
+      final to = newLoc.toLatLng();
+      _markerFrom = from;
+      _markerTo = to;
+      if (from.latitude != to.latitude || from.longitude != to.longitude) {
+        _providerBearing = const Distance().bearing(from, to);
       }
+      _markerAnimController.forward(from: 0);
+    } else if (oldLoc == null && newLoc != null) {
+      _markerFrom = null;
+      _markerTo = null;
+    }
+
+    // Auto-follow the provider marker as it moves, unless the user has taken
+    // manual control of the map. followProvider forces this even when
+    // preserveCameraPosition is set.
+    if (!_hasUserInteracted &&
+        providerMoved &&
+        (widget.followProvider || !widget.preserveCameraPosition)) {
+      _animateToLocation(newLoc.toLatLng());
     }
 
     // Fetch new route if locations changed significantly
     _fetchRouteIfNeeded();
   }
 
-  void _animateToLocation(LatLng location) {
-    _mapController.move(location, _mapController.camera.zoom);
+  /// Currently displayed (interpolated) provider marker position.
+  LatLng? get _providerMarkerPoint {
+    final target = widget.providerLocation?.toLatLng();
+    final from = _markerFrom;
+    final to = _markerTo;
+    if (from == null || to == null || target == null) return target;
+    final t = Curves.easeInOut.transform(_markerAnimController.value);
+    return LatLng(
+      from.latitude + (to.latitude - from.latitude) * t,
+      from.longitude + (to.longitude - from.longitude) * t,
+    );
   }
 
-  /// Fit map to show both user and provider
-  void _fitBounds() {
-    if (widget.userLocation != null && widget.providerLocation != null) {
-      final bounds = LatLngBounds(
-        widget.userLocation!.toLatLng(),
-        widget.providerLocation!.toLatLng(),
+  /// Smoothly tween the camera to [dest] instead of jumping.
+  void _animatedMapMove(LatLng dest, double zoom) {
+    if (!_mapReady) return;
+    final previous = _cameraAnimController;
+    _cameraAnimController = null;
+    previous?.dispose();
+
+    final camera = _mapController.camera;
+    final latTween =
+        Tween<double>(begin: camera.center.latitude, end: dest.latitude);
+    final lngTween =
+        Tween<double>(begin: camera.center.longitude, end: dest.longitude);
+    final zoomTween = Tween<double>(begin: camera.zoom, end: zoom);
+
+    final controller =
+        AnimationController(vsync: this, duration: _cameraAnimDuration);
+    _cameraAnimController = controller;
+    final animation =
+        CurvedAnimation(parent: controller, curve: Curves.easeInOut);
+
+    controller.addListener(() {
+      _mapController.move(
+        LatLng(latTween.evaluate(animation), lngTween.evaluate(animation)),
+        zoomTween.evaluate(animation),
       );
-      _mapController.fitCamera(
-        CameraFit.bounds(bounds: bounds, padding: const EdgeInsets.all(50)),
-      );
-    }
+    });
+    controller.addStatusListener((status) {
+      if (status == AnimationStatus.completed) {
+        if (identical(_cameraAnimController, controller)) {
+          _cameraAnimController = null;
+          controller.dispose();
+        }
+      }
+    });
+    controller.forward();
+  }
+
+  void _animateToLocation(LatLng location) {
+    if (!_mapReady) return;
+    _animatedMapMove(location, _mapController.camera.zoom);
+  }
+
+  void _animatedFitBounds(LatLngBounds bounds) {
+    if (!_mapReady) return;
+    final target = CameraFit.bounds(
+      bounds: bounds,
+      padding: const EdgeInsets.all(72),
+    ).fit(_mapController.camera);
+    _animatedMapMove(target.center, target.zoom);
   }
 
   /// Recenter map to show the full route
@@ -111,15 +254,18 @@ class _AppMapState extends State<AppMap> with TickerProviderStateMixin {
     setState(() {
       _hasUserInteracted = false;
     });
-    
-    // Fit to show both locations
-    if (widget.userLocation != null && widget.providerLocation != null) {
-      final bounds = LatLngBounds(
-        widget.userLocation!.toLatLng(),
-        widget.providerLocation!.toLatLng(),
-      );
-      _mapController.fitCamera(
-        CameraFit.bounds(bounds: bounds, padding: const EdgeInsets.all(80)),
+
+    final start = _routeStart;
+    final end = _routeEnd;
+    if (_routePoints != null && _routePoints!.length > 1) {
+      _animatedFitBounds(LatLngBounds.fromPoints([
+        ..._routePoints!,
+        if (start != null) start.toLatLng(),
+        if (end != null) end.toLatLng(),
+      ]));
+    } else if (start != null && end != null) {
+      _animatedFitBounds(
+        LatLngBounds.fromPoints([start.toLatLng(), end.toLatLng()]),
       );
     } else if (widget.providerLocation != null) {
       _animateToLocation(widget.providerLocation!.toLatLng());
@@ -130,18 +276,18 @@ class _AppMapState extends State<AppMap> with TickerProviderStateMixin {
 
   /// Fetch route from OSRM if needed
   Future<void> _fetchRouteIfNeeded() async {
-    if (!widget.showRoute || 
-        widget.userLocation == null || 
-        widget.providerLocation == null) {
+    final start = _routeStart;
+    final end = _routeEnd;
+    if (!widget.showRoute || start == null || end == null) {
       return;
     }
 
     // Create a key to check if we need to refetch
-    // Only refetch if provider moved significantly (more than ~100m)
-    final routeKey = '${widget.providerLocation!.latitude.toStringAsFixed(3)},'
-        '${widget.providerLocation!.longitude.toStringAsFixed(3)}->'
-        '${widget.userLocation!.latitude.toStringAsFixed(4)},'
-        '${widget.userLocation!.longitude.toStringAsFixed(4)}';
+    // Only refetch if the start moved significantly (more than ~100m)
+    final routeKey = '${start.latitude.toStringAsFixed(3)},'
+        '${start.longitude.toStringAsFixed(3)}->'
+        '${end.latitude.toStringAsFixed(4)},'
+        '${end.longitude.toStringAsFixed(4)}';
 
     if (routeKey == _lastRouteKey || _isLoadingRoute) {
       return;
@@ -151,10 +297,10 @@ class _AppMapState extends State<AppMap> with TickerProviderStateMixin {
     _isLoadingRoute = true;
 
     final result = await RoutingService.getRoute(
-      startLat: widget.providerLocation!.latitude,
-      startLng: widget.providerLocation!.longitude,
-      endLat: widget.userLocation!.latitude,
-      endLng: widget.userLocation!.longitude,
+      startLat: start.latitude,
+      startLng: start.longitude,
+      endLat: end.latitude,
+      endLng: end.longitude,
     );
 
     if (mounted) {
@@ -167,19 +313,48 @@ class _AppMapState extends State<AppMap> with TickerProviderStateMixin {
           widget.onRouteCalculated?.call(result);
         }
       });
+      if (result != null) {
+        _maybeFitRoute(routeKey);
+      }
     }
+  }
+
+  /// Auto fit-bounds when explicit route endpoints change, respecting the
+  /// user-gesture override (the recenter FAB restores it).
+  void _maybeFitRoute(String routeKey) {
+    if (!_mapReady || !_hasExplicitRoute || _hasUserInteracted) return;
+    if (routeKey == _lastFitKey) return;
+    final points = _routePoints;
+    if (points == null || points.length < 2) return;
+    _lastFitKey = routeKey;
+    _animatedFitBounds(LatLngBounds.fromPoints([
+      ...points,
+      widget.routeStart!.toLatLng(),
+      widget.routeEnd!.toLatLng(),
+    ]));
   }
 
   LatLng get _initialCenter {
     if (widget.userLocation != null) {
       return widget.userLocation!.toLatLng();
     }
-    // Default to Dubai
-    return const LatLng(25.1972, 55.2796);
+    if (widget.pickupLocation != null) {
+      return widget.pickupLocation!.toLatLng();
+    }
+    if (widget.routeStart != null) {
+      return widget.routeStart!.toLatLng();
+    }
+    return AppConstants.defaultLocation.toLatLng();
   }
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final routeStartPoint = _routeStart?.toLatLng();
+    final routeEndPoint = _routeEnd?.toLatLng();
+
     return Stack(
       children: [
         FlutterMap(
@@ -189,7 +364,11 @@ class _AppMapState extends State<AppMap> with TickerProviderStateMixin {
         initialZoom: widget.initialZoom,
         minZoom: AppConstants.minZoom,
         maxZoom: AppConstants.maxZoom,
-        onTap: widget.onMapTap != null 
+        onMapReady: () {
+          _mapReady = true;
+          if (_lastRouteKey != null) _maybeFitRoute(_lastRouteKey!);
+        },
+        onTap: widget.onMapTap != null
             ? (_, point) => widget.onMapTap!(point.latitude, point.longitude)
             : null,
         // Detect when user interacts with the map
@@ -206,54 +385,56 @@ class _AppMapState extends State<AppMap> with TickerProviderStateMixin {
         ),
       ),
       children: [
-        // Map tiles layer
+        // Map tiles layer — dark tiles when the theme is dark
         TileLayer(
-          urlTemplate: MapTileUrls.cartoLight,
+          urlTemplate:
+              isDark ? AppConstants.cartoDarkTileUrl : MapTileUrls.cartoLight,
           userAgentPackageName: 'com.saaed.app',
           maxZoom: 19,
+          retinaMode: isDark && RetinaMode.isHighDensity(context),
         ),
 
-        // Markers layer
-        MarkerLayer(
-          markers: _buildMarkers(),
-        ),
-
-        // Navigation route line
+        // Navigation route line — Google-Maps-style double polyline
+        // (white outer border + bold blue inner).
         if (widget.showRoute && _routePoints != null && _routePoints!.length > 1)
           PolylineLayer(
             polylines: [
-              // Shadow/outline for better visibility
+              // White border for contrast over any map tile color
               Polyline(
                 points: _routePoints!,
-                color: AppColors.primary.withValues(alpha: 0.4),
-                strokeWidth: 10,
+                color: Colors.white,
+                strokeWidth: 11,
               ),
-              // Main route line
+              // Main blue route line
               Polyline(
                 points: _routePoints!,
-                color: AppColors.accent,
-                strokeWidth: 6,
+                color: const Color(0xFF1A73E8), // Google Maps blue
+                strokeWidth: 7,
               ),
             ],
           )
         // Fallback to straight line while loading or if route fails
-        else if (widget.showRoute && widget.userLocation != null && widget.providerLocation != null)
+        else if (widget.showRoute &&
+            routeStartPoint != null &&
+            routeEndPoint != null)
           PolylineLayer(
             polylines: [
               Polyline(
-                points: [
-                  widget.providerLocation!.toLatLng(),
-                  widget.userLocation!.toLatLng(),
-                ],
+                points: [routeStartPoint, routeEndPoint],
                 color: AppColors.accent.withValues(alpha: 0.5),
                 strokeWidth: 4,
                 pattern: const StrokePattern.dotted(spacingFactor: 2),
               ),
             ],
           ),
+
+        // Markers layer (above the route line)
+        MarkerLayer(
+          markers: _buildMarkers(),
+        ),
       ],
     ),
-    
+
     // Route info overlay
     if (widget.showRouteInfo && _routeInfo != null)
       Positioned(
@@ -265,7 +446,7 @@ class _AppMapState extends State<AppMap> with TickerProviderStateMixin {
           isLoading: _isLoadingRoute,
         ),
       ),
-    
+
     // Loading indicator
     if (_isLoadingRoute && widget.showRoute)
       Positioned(
@@ -274,7 +455,7 @@ class _AppMapState extends State<AppMap> with TickerProviderStateMixin {
         child: Container(
           padding: const EdgeInsets.all(8),
           decoration: BoxDecoration(
-            color: AppColors.surface,
+            color: theme.colorScheme.surface,
             borderRadius: BorderRadius.circular(8),
             boxShadow: [
               BoxShadow(
@@ -301,10 +482,27 @@ class _AppMapState extends State<AppMap> with TickerProviderStateMixin {
         right: 16,
         child: FloatingActionButton.small(
           heroTag: 'recenter',
-          backgroundColor: AppColors.surface,
+          backgroundColor: theme.colorScheme.surface,
           onPressed: _recenterMap,
           child: const Icon(
             Icons.my_location,
+            color: AppColors.accent,
+          ),
+        ),
+      ),
+
+    // Minimize / maximize toggle
+    if (widget.minimizable)
+      Positioned(
+        top: 16,
+        left: 16,
+        child: FloatingActionButton.small(
+          heroTag: 'map-toggle',
+          backgroundColor: theme.colorScheme.surface,
+          tooltip: _isExpanded ? l10n.minimizeMap : l10n.maximizeMap,
+          onPressed: _toggleExpanded,
+          child: Icon(
+            _isExpanded ? Icons.fullscreen_exit : Icons.fullscreen,
             color: AppColors.accent,
           ),
         ),
@@ -340,14 +538,27 @@ class _AppMapState extends State<AppMap> with TickerProviderStateMixin {
       );
     }
 
-    // Provider location marker
-    if (widget.showProviderMarker && widget.providerLocation != null) {
+    // Drop-off destination marker
+    if (widget.dropoffLocation != null) {
       markers.add(
         Marker(
-          point: widget.providerLocation!.toLatLng(),
+          point: widget.dropoffLocation!.toLatLng(),
           width: 50,
           height: 50,
-          child: const _ProviderMarker(),
+          child: const _DropoffMarker(),
+        ),
+      );
+    }
+
+    // Provider location marker (interpolated between GPS updates)
+    final providerPoint = _providerMarkerPoint;
+    if (widget.showProviderMarker && providerPoint != null) {
+      markers.add(
+        Marker(
+          point: providerPoint,
+          width: 50,
+          height: 50,
+          child: _ProviderMarker(bearing: _providerBearing),
         ),
       );
     }
@@ -399,6 +610,36 @@ class _PickupMarker extends StatelessWidget {
   }
 }
 
+/// Drop-off destination marker — checkered flag.
+class _DropoffMarker extends StatelessWidget {
+  const _DropoffMarker();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 50,
+      height: 50,
+      decoration: BoxDecoration(
+        color: AppColors.destinationMarker,
+        shape: BoxShape.circle,
+        border: Border.all(color: Colors.white, width: 2),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.destinationMarker.withValues(alpha: 0.4),
+            blurRadius: 8,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: const Icon(
+        Icons.sports_score,
+        color: Colors.white,
+        size: 28,
+      ),
+    );
+  }
+}
+
 /// User location marker widget
 class _UserMarker extends StatelessWidget {
   const _UserMarker();
@@ -441,9 +682,12 @@ class _UserMarker extends StatelessWidget {
   }
 }
 
-/// Provider (tow truck) location marker widget
+/// Provider (tow truck) location marker widget. Once a travel bearing is
+/// known, shows a navigation arrow rotated to the direction of travel.
 class _ProviderMarker extends StatelessWidget {
-  const _ProviderMarker();
+  final double? bearing;
+
+  const _ProviderMarker({this.bearing});
 
   @override
   Widget build(BuildContext context) {
@@ -461,11 +705,20 @@ class _ProviderMarker extends StatelessWidget {
           ),
         ],
       ),
-      child: const Icon(
-        Icons.local_shipping,
-        color: Colors.white,
-        size: 28,
-      ),
+      child: bearing == null
+          ? const Icon(
+              Icons.local_shipping,
+              color: Colors.white,
+              size: 28,
+            )
+          : Transform.rotate(
+              angle: bearing! * math.pi / 180,
+              child: const Icon(
+                Icons.navigation,
+                color: Colors.white,
+                size: 28,
+              ),
+            ),
     );
   }
 }
@@ -515,10 +768,13 @@ class _RouteInfoCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: theme.colorScheme.surface,
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
@@ -538,14 +794,14 @@ class _RouteInfoCard extends StatelessWidget {
               color: AppColors.accent.withValues(alpha: 0.1),
               shape: BoxShape.circle,
             ),
-            child: Icon(
+            child: const Icon(
               Icons.navigation,
               color: AppColors.accent,
               size: 20,
             ),
           ),
           const SizedBox(width: 12),
-          
+
           // Distance
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -553,35 +809,33 @@ class _RouteInfoCard extends StatelessWidget {
             children: [
               Text(
                 routeInfo.formattedDistance,
-                style: const TextStyle(
-                  fontFamily: 'Outfit',
+                style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary,
+                  color: theme.colorScheme.onSurface,
                 ),
               ),
               Text(
-                'distance',
+                l10n.distance,
                 style: TextStyle(
-                  fontFamily: 'Outfit',
                   fontSize: 11,
-                  color: AppColors.textSecondary,
+                  color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
             ],
           ),
-          
+
           const SizedBox(width: 24),
-          
+
           // Divider
           Container(
             width: 1,
             height: 32,
-            color: AppColors.border,
+            color: theme.dividerColor,
           ),
-          
+
           const SizedBox(width: 24),
-          
+
           // ETA
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -590,23 +844,21 @@ class _RouteInfoCard extends StatelessWidget {
               Text(
                 routeInfo.formattedDuration,
                 style: const TextStyle(
-                  fontFamily: 'Outfit',
                   fontSize: 18,
                   fontWeight: FontWeight.w700,
                   color: AppColors.accent,
                 ),
               ),
               Text(
-                'ETA',
+                l10n.eta,
                 style: TextStyle(
-                  fontFamily: 'Outfit',
                   fontSize: 11,
-                  color: AppColors.textSecondary,
+                  color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
             ],
           ),
-          
+
           if (isLoading) ...[
             const SizedBox(width: 12),
             const SizedBox(

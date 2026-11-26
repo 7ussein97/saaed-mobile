@@ -6,7 +6,16 @@ import 'package:latlong2/latlong.dart';
 /// Service for getting navigation routes using OSRM (Open Source Routing Machine).
 /// This is a free routing service that works with OpenStreetMap.
 class RoutingService {
-  static const String _baseUrl = 'https://router.project-osrm.org/route/v1/driving';
+  // Override with a self-hosted OSRM instance:
+  //   flutter run --dart-define=ROUTING_BASE_URL=https://osrm.example.com/route/v1/driving
+  static const String _baseUrl = String.fromEnvironment(
+    'ROUTING_BASE_URL',
+    defaultValue: 'https://router.project-osrm.org/route/v1/driving',
+  );
+
+  /// A stalled route fetch would leave the map's in-flight guard set forever,
+  /// so the polyline and ETA never arrive and nothing retries them.
+  static const Duration _timeout = Duration(seconds: 15);
 
   /// Get route between two points
   /// Returns a list of LatLng points that form the route
@@ -23,7 +32,7 @@ class RoutingService {
 
       debugPrint('Fetching route: $url');
 
-      final response = await http.get(Uri.parse(url));
+      final response = await http.get(Uri.parse(url)).timeout(_timeout);
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);

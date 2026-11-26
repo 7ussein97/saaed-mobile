@@ -1,14 +1,71 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../../../core/constants/api_constants.dart';
+import '../../../core/constants/app_constants.dart';
+import '../../../core/l10n/app_localizations.dart';
+import '../../../core/services/services.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../data/models/models.dart';
 import '../../../shared/providers/providers.dart';
 import '../../../shared/widgets/widgets.dart';
+import '../../activity/activity_screen.dart';
+import '../../coverage/screens/coverage_screen.dart';
+import '../../coverage/screens/vehicles_screen.dart';
+import '../../provider/screens/provider_home_screen.dart';
+import '../../provider/screens/provider_registration_screen.dart';
 import 'location_picker_screen.dart';
-import 'request_details_screen.dart';
 import 'request_tracking_screen.dart';
 
-/// Main screen for users requesting towing service.
+/// Main screen for users requesting roadside assistance.
+///
+/// Stitch "Request Help" layout: full-screen map, a top app bar with the
+/// SAAED wordmark + EMERGENCY shortcut, and a bottom sheet where the customer
+/// picks the service they need and taps "Request Help Now".
+///
+/// "Request Help Now" is ONE tap: the request is created straight from the GPS
+/// fix this screen already holds, with no picker and no details form in the
+/// way. Refining the pin, booking for later and filling in the vehicle /
+/// problem are all optional and happen either side of that tap.
+/// How much this screen actually knows about the customer's cover. "Nothing
+/// came back" is kept apart from "nothing is on file": only the second one is
+/// an answer, and only the second one may ever put a bill in front of someone
+/// whose tow is already paid for.
+enum _CoverageStatus { loading, failed, loaded }
+
+/// A list read that answers honestly. [ApiService] folds a dropped connection,
+/// a 401 and a 500 into the same empty list, so an empty list from it is no
+/// evidence of anything and no screen-level flag can tell the cases apart. The
+/// GET is made here instead: null means the read failed, and a list — empty or
+/// not — is the backend's own answer.
+Future<List<T>?> _readList<T>(
+  Uri uri,
+  String? token,
+  T Function(Map<String, dynamic>) parse,
+) async {
+  try {
+    final response = await http.get(
+      uri,
+      headers: {
+        'Content-Type': 'application/json',
+        if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+      },
+    ).timeout(const Duration(seconds: 20));
+    if (response.statusCode != 200) return null;
+    return (jsonDecode(response.body) as List<dynamic>)
+        .map((json) => parse(json as Map<String, dynamic>))
+        .toList();
+  } catch (_) {
+    return null;
+  }
+}
+
 class RequesterHomeScreen extends StatefulWidget {
   const RequesterHomeScreen({super.key});
 
@@ -19,6 +76,67 @@ class RequesterHomeScreen extends StatefulWidget {
 class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
   late RequesterState _requesterState;
   bool _isInitialized = false;
+  bool _autoOpened = false;
+  ServiceType _selectedService = ServiceType.towing;
+
+  /// A pickup the customer refined with "adjust pin". Null = dispatch from the
+  /// live GPS fix, which is the one-tap case.
+  LocationModel? _pickupOverride;
+
+  /// True from the tap until the request exists — drives the button's inline
+  /// busy state so no extra screen is needed to show progress.
+  bool _dispatching = false;
+
+  /// An in-flight request the customer can resume (drives the resume banner).
+  TowRequestModel? _activeRequest;
+
+  /// True when [_activeRequest] came from the local cache (offline) and we only
+  /// know its id — resume by id and let polling backfill details.
+  bool _activeFromCache = false;
+
+  final _storage = const FlutterSecureStorage();
+  static const _activeReqKey = 'saaed_active_request';
+
+  /// Distance (km) to the nearest AVAILABLE provider — drives the real arrival
+  /// estimate (40 km/h average). Null after load = none nearby.
+  double? _nearestProviderKm;
+  bool _etaLoaded = false;
+
+  /// True when the nearby-provider lookup threw. A lookup that never answered
+  /// is not "no trucks near you", so the estimate line says nothing instead.
+  bool _etaFailed = false;
+
+  /// The customer's usable policies. Empty = nothing to choose between, so the
+  /// dispatch stays exactly as it was: one tap, no extra control.
+  List<CoverageProfileModel> _coverage = const [];
+
+  /// The policy the next dispatch will be billed to. Null means "pay myself" —
+  /// either because the customer said so or because nothing covers the service
+  /// they picked.
+  CoverageProfileModel? _selectedCoverage;
+
+  /// Which car goes on a request that is NOT covered; a covered one always
+  /// carries the car named on the policy.
+  VehicleModel? _defaultVehicle;
+
+  /// What the last read of the policies and cars established. The covered /
+  /// paid choice waits for it; the dispatch button never does.
+  _CoverageStatus _coverageStatus = _CoverageStatus.loading;
+
+  /// The read in flight, so a tap that beats it can still resolve the cover
+  /// before the request is created instead of sending a covered job as a paid
+  /// one.
+  Future<void>? _coverageLoad;
+
+  /// True only when the customer deliberately chose to pay. A policy dropped
+  /// because it does not pay for the selected service is NOT that choice, so
+  /// it comes back the moment they pick a service it does cover.
+  bool _payMyself = false;
+
+  /// True when [_selectedCoverage] was named by the customer rather than
+  /// picked for them. Such a choice survives a service switch and a reload of
+  /// the policies; it is only ever replaced out loud.
+  bool _coverageExplicit = false;
 
   @override
   void didChangeDependencies() {
@@ -28,12 +146,380 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
       _requesterState = RequesterState(
         apiService: appState.apiService,
         locationService: appState.locationService,
+        notifications: context.read<TripNotificationService>(),
       );
       _isInitialized = true;
-      
-      // Refresh location when screen opens
-      appState.refreshLocation();
+
+      appState.refreshLocation().then((_) => _loadEta());
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _checkActive();
+        _loadCoverage();
+      });
     }
+    // The state writes the pinned trip notification outside the widget tree,
+    // so hand it the current locale's strings (and again when it changes).
+    _requesterState.strings = AppLocalizations.of(context);
+  }
+
+  Future<void> _loadEta() async {
+    if (!mounted) return;
+    final appState = context.read<AppState>();
+    final loc = _effectivePickup(appState);
+    if (loc == null) return;
+    try {
+      final providers = await appState.apiService.findNearbyProviders(
+        latitude: loc.latitude,
+        longitude: loc.longitude,
+        radiusKm: AppConstants.maxSearchRadiusKm,
+      );
+      double? nearest;
+      for (final p in providers.where((p) => p.isAvailable)) {
+        final d = p.currentLocation.distanceTo(loc);
+        if (nearest == null || d < nearest) nearest = d;
+      }
+      if (mounted) {
+        setState(() {
+          _nearestProviderKm = nearest;
+          _etaLoaded = true;
+          _etaFailed = false;
+        });
+      }
+    } catch (_) {
+      // A lookup that failed says nothing about who is nearby, so the line
+      // below the button stays empty rather than telling a stranded customer
+      // that nobody is coming.
+      if (mounted) {
+        setState(() {
+          _etaLoaded = true;
+          _etaFailed = true;
+        });
+      }
+    }
+  }
+
+  /// Load the policies and cars the dispatch can use. Expired or deactivated
+  /// policies are dropped here so they can never be offered. The read is kept
+  /// so a dispatch that beats it can wait for the answer.
+  Future<void> _loadCoverage() => _coverageLoad = _readCoverage();
+
+  Future<void> _readCoverage() async {
+    if (!mounted) return;
+    final token = context.read<AppState>().apiService.authToken;
+    if (_coverageStatus == _CoverageStatus.failed) {
+      setState(() => _coverageStatus = _CoverageStatus.loading);
+    }
+    final coverage = await _readList(
+      Uri.parse(ApiConstants.coverage),
+      token,
+      CoverageProfileModel.fromJson,
+    );
+    final vehicles = await _readList(
+      Uri.parse(ApiConstants.vehicles),
+      token,
+      VehicleModel.fromJson,
+    );
+    if (!mounted) return;
+    // Only a 200 settles whether this customer is covered. Dispatch never
+    // depends on the read succeeding, but a read that did not succeed is kept
+    // as an unknown rather than folded into "no insurance".
+    if (coverage == null) {
+      setState(() => _coverageStatus = _CoverageStatus.failed);
+      return;
+    }
+    // The cars are a separate read: losing them costs the non-covered dispatch
+    // its default car, which is not a reason to call the cover unknown.
+    var defaultVehicle = _defaultVehicle;
+    if (vehicles != null) {
+      defaultVehicle = null;
+      for (final vehicle in vehicles) {
+        if (vehicle.isDefault) {
+          defaultVehicle = vehicle;
+          break;
+        }
+      }
+      defaultVehicle ??= vehicles.isEmpty ? null : vehicles.first;
+    }
+    final previous = _selectedCoverage;
+    setState(() {
+      _coverage = coverage.where((c) => c.isUsable).toList();
+      _defaultVehicle = defaultVehicle;
+      _coverageStatus = _CoverageStatus.loaded;
+      _selectedCoverage = _coverageFor(_selectedService);
+    });
+    if (previous != null && _selectedCoverage?.id != previous.id) {
+      _announceCoverageChange(previous, _selectedCoverage);
+    }
+  }
+
+  /// The first policy that pays for [type]. Null when none does — the customer
+  /// is then paying for this one themselves.
+  CoverageProfileModel? _bestCoverageFor(ServiceType type) {
+    for (final profile in _coverage) {
+      if (profile.covers(type)) return profile;
+    }
+    return null;
+  }
+
+  CoverageProfileModel? _coverageById(int id) {
+    for (final profile in _coverage) {
+      if (profile.id == id) return profile;
+    }
+    return null;
+  }
+
+  /// The policy the dispatch should bill for [type]: the one the customer
+  /// named by hand whenever it still pays for that service, otherwise the
+  /// first that does. An explicit choice is never dropped for a different
+  /// insurer and a different car behind the customer's back.
+  CoverageProfileModel? _coverageFor(ServiceType type) {
+    if (_payMyself) return null;
+    final chosen = _selectedCoverage;
+    if (_coverageExplicit && chosen != null) {
+      final current = _coverageById(chosen.id);
+      if (current != null && current.isUsable && current.covers(type)) {
+        return current;
+      }
+    }
+    return _bestCoverageFor(type);
+  }
+
+  /// The policy behind the next dispatch is no longer the one the customer was
+  /// looking at. Who pays and which car is on the job both just changed, so it
+  /// is said out loud with a way straight back into the picker.
+  void _announceCoverageChange(
+    CoverageProfileModel previous,
+    CoverageProfileModel? next,
+  ) {
+    final l10n = AppLocalizations.of(context);
+    final message = next == null
+        ? '${previous.payer.name} · ${l10n.coverageNotApplicable}'
+        : '${l10n.coverageNotApplicable} · ${l10n.coveredBy} '
+            '${next.payer.name} (${next.vehicle.plateNumber})';
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          duration: const Duration(seconds: 8),
+          action: _coverage.length > 1
+              ? SnackBarAction(
+                  label: l10n.useMyInsurance,
+                  onPressed: _pickCoverage,
+                )
+              : null,
+        ),
+      );
+  }
+
+  /// Changing the service can take it outside the chosen policy, so the cover
+  /// is worked out again on every change — switching away from a covered
+  /// service and back must return the customer to covered, never leave them
+  /// silently paying. A customer who deliberately chose "pay myself" is left
+  /// alone, and a policy they picked themselves either survives the switch or
+  /// is visibly replaced.
+  void _onServiceSelected(ServiceType service) {
+    final previous = _selectedCoverage;
+    final next = _coverageFor(service);
+    setState(() {
+      _selectedService = service;
+      _selectedCoverage = next;
+      if (next?.id != previous?.id) _coverageExplicit = false;
+    });
+    if (previous != null && next?.id != previous.id) {
+      _announceCoverageChange(previous, next);
+    }
+  }
+
+  /// "Use my insurance". When nothing on file pays for the service that is
+  /// selected, say so rather than silently sending a job no approved truck can
+  /// bill. Tapping it again with more than one policy opens the picker.
+  Future<void> _useInsurance() async {
+    final l10n = AppLocalizations.of(context);
+    if (_selectedCoverage != null) {
+      if (_coverage.length > 1) await _pickCoverage();
+      return;
+    }
+    // Nothing was read, so there is nothing to rule out. Offering the read
+    // again beats answering "you are not covered" on the strength of a GET
+    // that never came back.
+    if (_coverageStatus != _CoverageStatus.loaded) {
+      _showCoverageUnknown();
+      return;
+    }
+    final best = _bestCoverageFor(_selectedService);
+    if (best == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(l10n.coverageNotApplicable)),
+      );
+      return;
+    }
+    setState(() {
+      _payMyself = false;
+      _coverageExplicit = true;
+      _selectedCoverage = best;
+    });
+  }
+
+  /// The policies could not be read. Say that and offer the read again rather
+  /// than leaving "pay myself" standing as the settled answer.
+  void _showCoverageUnknown() {
+    final l10n = AppLocalizations.of(context);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('${l10n.myInsurance} · ${l10n.noConnection}'),
+          duration: const Duration(seconds: 8),
+          action: SnackBarAction(label: l10n.retry, onPressed: _loadCoverage),
+        ),
+      );
+  }
+
+  Future<void> _pickCoverage() async {
+    final l10n = AppLocalizations.of(context);
+    final picked = await showModalBottomSheet<CoverageProfileModel>(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 16),
+            Text(l10n.useMyInsurance,
+                style: Theme.of(sheetContext).textTheme.titleLarge),
+            const SizedBox(height: 8),
+            ..._coverage.map(
+              (profile) => ListTile(
+                leading:
+                    const Icon(Icons.verified_user, color: AppColors.primary),
+                title: Text(profile.payer.name),
+                subtitle: Text(profile.vehicle.plateNumber),
+                trailing: profile.id == _selectedCoverage?.id
+                    ? const Icon(Icons.check, color: AppColors.primary)
+                    : null,
+                enabled: profile.covers(_selectedService),
+                onTap: () => Navigator.of(sheetContext).pop(profile),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _payMyself = false;
+      _coverageExplicit = true;
+      _selectedCoverage = picked;
+    });
+  }
+
+  /// Look up any active request. Keeps the resume banner in sync, and on the
+  /// FIRST app open auto-opens tracking so a force-quit lands the user back on
+  /// their live request. Falls back to a locally-cached marker when offline so
+  /// the request is never hidden / lost.
+  Future<void> _checkActive() async {
+    final appState = context.read<AppState>();
+    try {
+      final active = await appState.apiService.getMyActiveRequest();
+      if (!mounted) return;
+      final resumable = (active != null &&
+              active.status != RequestStatus.completed &&
+              active.status != RequestStatus.cancelled)
+          ? active
+          : null;
+      if (resumable != null) {
+        await _cacheActive(resumable);
+      } else {
+        await _clearCache();
+      }
+      if (!mounted) return;
+      setState(() {
+        _activeRequest = resumable;
+        _activeFromCache = false;
+      });
+      // A booking for later is never auto-opened: the customer who breaks down
+      // today must land on the dispatch screen, not inside next Tuesday's trip.
+      if (resumable != null &&
+          resumable.status != RequestStatus.scheduled &&
+          !_autoOpened) {
+        _autoOpened = true;
+        _openTracking(resumable);
+      }
+    } catch (_) {
+      // Offline / server unreachable — show the cached request (if any) so the
+      // user can still see and reopen it; do NOT auto-open with stale data.
+      final cached = await _readCache();
+      if (mounted && cached != null) {
+        setState(() {
+          _activeRequest = cached;
+          _activeFromCache = true;
+        });
+      }
+    }
+  }
+
+  Future<void> _cacheActive(TowRequestModel r) async {
+    await _storage.write(
+      key: _activeReqKey,
+      value: jsonEncode({
+        'id': r.id,
+        'status': r.status.apiValue,
+        'lat': r.pickupLocation.latitude,
+        'lng': r.pickupLocation.longitude,
+        'service': r.serviceType?.apiValue,
+      }),
+    );
+  }
+
+  Future<void> _clearCache() => _storage.delete(key: _activeReqKey);
+
+  Future<TowRequestModel?> _readCache() async {
+    final raw = await _storage.read(key: _activeReqKey);
+    if (raw == null) return null;
+    try {
+      final m = jsonDecode(raw) as Map<String, dynamic>;
+      return TowRequestModel(
+        id: m['id'].toString(),
+        pickupLocation: LocationModel(
+          latitude: (m['lat'] ?? 0).toDouble(),
+          longitude: (m['lng'] ?? 0).toDouble(),
+          timestamp: DateTime.now(),
+        ),
+        serviceType: ServiceType.fromApi(m['service'] as String?),
+        status: _statusFromApi(m['status'] as String?),
+        createdAt: DateTime.now(),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  RequestStatus _statusFromApi(String? s) => RequestStatus.values.firstWhere(
+        (v) => v.apiValue == s,
+        orElse: () => RequestStatus.searching,
+      );
+
+  /// Resume the request and open the tracking screen; re-sync the banner when
+  /// the user comes back (so backing out never "loses" the request). When the
+  /// request is only known from cache (offline), resume by id and let polling
+  /// fill in the rest.
+  Future<void> _openTracking(TowRequestModel request) async {
+    if (_activeFromCache) {
+      _requesterState.resumeById(int.tryParse(request.id) ?? 0);
+    } else {
+      _requesterState.resume(request);
+    }
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (context) => ChangeNotifierProvider.value(
+          value: _requesterState,
+          child: const RequestTrackingScreen(),
+        ),
+      ),
+    );
+    if (mounted) _checkActive();
   }
 
   @override
@@ -42,56 +528,333 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
     super.dispose();
   }
 
-  Future<void> _handleRequestTowing() async {
-    // Step 1: Let user select where the car is
-    final selectedLocation = await Navigator.of(context).push<LocationModel>(
+  /// The pickup the next dispatch will use: the refined pin if the customer
+  /// set one, otherwise the live GPS fix.
+  LocationModel? _effectivePickup(AppState appState) =>
+      _pickupOverride ?? appState.currentLocation;
+
+  /// ONE TAP. Create the request from the fix we already have and go straight
+  /// to tracking — no picker, no details form. Without a fix, retry once and
+  /// then fall back to the location-permission UI rather than failing silently.
+  Future<void> _dispatchNow() async {
+    final appState = context.read<AppState>();
+    var pickup = _effectivePickup(appState);
+    if (pickup == null) {
+      setState(() => _dispatching = true);
+      await appState.retryLocation();
+      if (!mounted) return;
+      setState(() => _dispatching = false);
+      pickup = _effectivePickup(appState);
+    }
+    if (pickup == null) {
+      _showLocationNeeded(appState);
+      return;
+    }
+    await _createAndTrack(pickup: pickup);
+  }
+
+  /// Optional refinement — never on the critical path. Opens the picker and
+  /// keeps the result as the pickup for the next dispatch.
+  Future<void> _adjustPin() async {
+    final appState = context.read<AppState>();
+    final picked = await Navigator.of(context).push<LocationModel>(
       MaterialPageRoute(
-        builder: (context) => const LocationPickerScreen(),
+        builder: (_) => LocationPickerScreen(
+          initialLocation: _effectivePickup(appState),
+        ),
       ),
     );
+    if (picked == null || !mounted) return;
+    setState(() => _pickupOverride = picked);
+    _loadEta();
+  }
 
-    if (selectedLocation == null || !mounted) {
-      return; // User cancelled
-    }
-
-    // Step 2: Get vehicle and problem details
-    final details = await Navigator.of(context).push<RequestDetails>(
+  /// The non-emergency path: pick the spot, pick a time (earliest 30 minutes
+  /// out) and book a Scheduled request. Deliberately kept out of the one-tap
+  /// flow — nobody schedules a breakdown.
+  Future<void> _bookForLater() async {
+    final appState = context.read<AppState>();
+    final l10n = AppLocalizations.of(context);
+    final pickup = await Navigator.of(context).push<LocationModel>(
       MaterialPageRoute(
-        builder: (context) => RequestDetailsScreen(pickupLocation: selectedLocation),
+        builder: (_) => LocationPickerScreen(
+          initialLocation: _effectivePickup(appState),
+          title: l10n.bookForLater,
+        ),
       ),
     );
+    if (pickup == null || !mounted) return;
 
-    if (details == null || !mounted) {
-      return; // User cancelled
+    final now = DateTime.now();
+    final earliest = now.add(const Duration(minutes: 30));
+    final date = await showDatePicker(
+      context: context,
+      initialDate: earliest,
+      firstDate: now,
+      lastDate: now.add(const Duration(days: 30)),
+    );
+    if (date == null || !mounted) return;
+    final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(earliest),
+    );
+    if (time == null || !mounted) return;
+
+    var scheduledAt =
+        DateTime(date.year, date.month, date.day, time.hour, time.minute);
+    if (scheduledAt.isBefore(earliest)) scheduledAt = earliest;
+
+    await _createAndTrack(pickup: pickup, scheduledAt: scheduledAt);
+  }
+
+  /// A tap that lands before the policies are in must not cost the customer
+  /// their cover, so the dispatch resolves it one last time here — a read that
+  /// failed earlier is tried again rather than taken as "not covered". The
+  /// wait is bounded and an unresolved read is never billed as a certainty:
+  /// insurance never holds up an emergency, and the card above the button goes
+  /// on saying the question is open.
+  Future<void> _resolveCoverageForDispatch() async {
+    if (_payMyself || _coverageStatus == _CoverageStatus.loaded) return;
+    final load = _coverageStatus == _CoverageStatus.failed
+        ? _loadCoverage()
+        : (_coverageLoad ?? _loadCoverage());
+    try {
+      await load.timeout(const Duration(seconds: 5));
+    } catch (_) {/* dispatch anyway with whatever we know */}
+    if (!mounted) return;
+    final best = _coverageFor(_selectedService);
+    if (best?.id != _selectedCoverage?.id) {
+      setState(() => _selectedCoverage = best);
     }
+  }
 
-    // Step 3: Create the request
+  Future<void> _createAndTrack({
+    required LocationModel pickup,
+    DateTime? scheduledAt,
+  }) async {
+    setState(() => _dispatching = true);
+    await _resolveCoverageForDispatch();
+    if (!mounted) return;
+    final coverage = _selectedCoverage;
+    final previousId = _requesterState.currentRequest?.id;
     await _requesterState.requestTowing(
-      userLocation: selectedLocation,
-      vehicleDescription: details.vehicleDescription,
-      problemDescription: details.problemDescription,
+      userLocation: pickup,
+      serviceType: _selectedService,
+      scheduledAt: scheduledAt,
+      coverageProfileId: coverage?.id,
+      vehicleId: coverage?.vehicle.id ?? _defaultVehicle?.id,
     );
+    if (!mounted) return;
+    setState(() => _dispatching = false);
 
-    if (mounted) {
-      if (_requesterState.currentRequest != null) {
-        // Navigate to tracking screen - even if no providers available yet
-        Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (context) => ChangeNotifierProvider.value(
-              value: _requesterState,
-              child: const RequestTrackingScreen(),
-            ),
-          ),
-        );
-      } else if (_requesterState.errorMessage != null) {
-        // Show error if request creation failed
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(_requesterState.errorMessage!),
-            backgroundColor: AppColors.error,
-          ),
-        );
+    // Only a confirmed request opens tracking. A failed create leaves the
+    // PREVIOUS request on the state, and walking the customer into that trip
+    // would tell them help is coming when nothing was created. A request that
+    // carries a NEW id did reach the backend, even when the provider search
+    // that follows it failed.
+    final created = _requesterState.currentRequest;
+    if (created != null &&
+        (created.id != previousId || _requesterState.errorMessage == null)) {
+      // The backend answers a create with the caller's existing active
+      // request, and a booking counts as active — so a tap made while one is
+      // open comes back as that request instead of the one that was asked
+      // for. What came back is checked against the ASK, never against the
+      // local banner: that can be stale (an offline _checkActive, a booking
+      // made on another device) and a stale id would wave somebody else's
+      // trip through as though this one had just been created.
+      final isWhatWasAsked = scheduledAt == null
+          ? created.status != RequestStatus.scheduled
+          : created.status == RequestStatus.scheduled &&
+              created.scheduledAt != null &&
+              created.scheduledAt!
+                      .toLocal()
+                      .difference(scheduledAt)
+                      .abs() <=
+                  const Duration(minutes: 2);
+      if (!isWhatWasAsked) {
+        _showBookingBlocked(created);
+        return;
       }
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (context) => ChangeNotifierProvider.value(
+            value: _requesterState,
+            child: const RequestTrackingScreen(),
+          ),
+        ),
+      );
+      if (mounted) _checkActive();
+      return;
+    }
+
+    final l10n = AppLocalizations.of(context);
+    final code = _requesterState.errorMessage;
+    // A policy that does not pay for this service is explained, not swallowed —
+    // the customer can switch to "pay myself" and tap again.
+    final message = code == 'coverage_not_applicable'
+        ? l10n.coverageNotApplicable
+        : code == 'network'
+            ? requesterErrorText(l10n, code)
+            : l10n.requestFailedRetry;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: AppColors.error,
+        duration: const Duration(seconds: 8),
+        action: code == 'coverage_not_applicable'
+            ? null
+            : SnackBarAction(
+                label: l10n.retry,
+                textColor: Colors.white,
+                onPressed: () =>
+                    _createAndTrack(pickup: pickup, scheduledAt: scheduledAt),
+              ),
+      ),
+    );
+  }
+
+  /// The open booking came back instead of the request that was asked for.
+  /// Show it as the active request and point at the only way through: cancel
+  /// it, from the booking's own screen.
+  void _showBookingBlocked(TowRequestModel booking) {
+    final l10n = AppLocalizations.of(context);
+    setState(() {
+      _activeRequest = booking;
+      _activeFromCache = false;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(l10n.finishJobFirst),
+        backgroundColor: AppColors.error,
+        duration: const Duration(seconds: 8),
+        action: SnackBarAction(
+          label: l10n.cancelRequest,
+          textColor: Colors.white,
+          onPressed: () => _openTracking(booking),
+        ),
+      ),
+    );
+  }
+
+  void _showLocationNeeded(AppState appState) {
+    final l10n = AppLocalizations.of(context);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(l10n.locationPermissionMessage),
+        backgroundColor: AppColors.error,
+        action: SnackBarAction(
+          label: l10n.openSettings,
+          textColor: Colors.white,
+          onPressed: appState.openLocationSettings,
+        ),
+      ),
+    );
+  }
+
+  /// Quiet secondary route out of the customer flow. A customer is never asked
+  /// to pick a role, so this is where becoming (or returning to) a provider
+  /// lives when this screen is the root.
+  void _openSecondaryActions() {
+    final l10n = AppLocalizations.of(context);
+    final auth = context.read<AuthService>();
+    showModalBottomSheet<void>(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading:
+                  const Icon(Icons.directions_car, color: AppColors.primary),
+              title: Text(l10n.myVehicles),
+              onTap: () {
+                Navigator.of(sheetContext).pop();
+                _openCoverageArea(const VehiclesScreen());
+              },
+            ),
+            ListTile(
+              leading:
+                  const Icon(Icons.verified_user, color: AppColors.primary),
+              title: Text(l10n.myInsurance),
+              subtitle: Text(l10n.youPayNothing),
+              onTap: () {
+                Navigator.of(sheetContext).pop();
+                _openCoverageArea(const CoverageScreen());
+              },
+            ),
+            const Divider(height: 1),
+            ListTile(
+              leading:
+                  const Icon(Icons.local_shipping, color: AppColors.primary),
+              title: Text(
+                auth.hasProviderProfile ? l10n.imAProvider : l10n.becomeAProvider,
+              ),
+              onTap: () {
+                Navigator.of(sheetContext).pop();
+                _goProvider(auth);
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Anything the customer changes in there can change what the next tap
+  /// dispatches, so re-read the policies on the way back.
+  Future<void> _openCoverageArea(Widget screen) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => screen),
+    );
+    if (mounted) await _loadCoverage();
+  }
+
+  void _goProvider(AuthService auth) {
+    if (auth.hasProviderProfile) {
+      auth.setRole(AppRole.provider);
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => ProviderHomeScreen(providerId: auth.providerId),
+        ),
+      );
+    } else {
+      Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const ProviderRegistrationScreen()),
+      );
+    }
+  }
+
+  int _etaMinutes() {
+    // Straight-line distance at an average 40 km/h.
+    final minutes = ((_nearestProviderKm ?? 0) / 40.0 * 60).ceil();
+    return minutes < 1 ? 1 : minutes;
+  }
+
+  Future<void> _callEmergency() async {
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    // Oman national emergency number.
+    const number = '9999';
+    final uri = Uri(scheme: 'tel', path: number);
+    try {
+      final launched = await launchUrl(uri);
+      if (!launched) throw Exception('dialer unavailable');
+    } catch (_) {
+      // A dialer that never opened must not look like a call that was placed:
+      // hand over the number itself.
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('${l10n.calling} $number'),
+          action: SnackBarAction(
+            label: l10n.copy,
+            onPressed: () =>
+                Clipboard.setData(const ClipboardData(text: number)),
+          ),
+        ),
+      );
     }
   }
 
@@ -104,44 +867,17 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
           builder: (context, appState, requesterState, _) {
             return Stack(
               children: [
-                // Map
                 AppMap(
                   userLocation: appState.currentLocation,
                   showUserMarker: true,
                   showProviderMarker: false,
                 ),
-
-                // Top bar with back button
                 Positioned(
-                  top: MediaQuery.of(context).padding.top + 16,
+                  top: MediaQuery.of(context).padding.top + 8,
                   left: 16,
                   right: 16,
-                  child: Row(
-                    children: [
-                      _buildBackButton(context),
-                      const Spacer(),
-                      // API status indicator
-                      if (appState.apiError != null)
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: AppColors.error,
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.cloud_off, color: Colors.white, size: 16),
-                              SizedBox(width: 4),
-                              Text('Offline', style: TextStyle(color: Colors.white, fontSize: 12)),
-                            ],
-                          ),
-                        ),
-                    ],
-                  ),
+                  child: _buildTopBar(context, appState),
                 ),
-
-                // Bottom panel
                 Positioned(
                   left: 0,
                   right: 0,
@@ -156,22 +892,424 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
     );
   }
 
-  Widget _buildBackButton(BuildContext context) {
+  Widget _buildTopBar(BuildContext context, AppState appState) {
+    final l10n = AppLocalizations.of(context);
+    return Row(
+      children: [
+        // Root of the customer flow (the usual case now) → a quiet menu
+        // instead of a back arrow that would lead nowhere.
+        _circleButton(
+          icon: Navigator.of(context).canPop()
+              ? Icons.arrow_back
+              : Icons.more_horiz,
+          onTap: () {
+            if (Navigator.of(context).canPop()) {
+              Navigator.of(context).pop();
+            } else {
+              _openSecondaryActions();
+            }
+          },
+        ),
+        const SizedBox(width: 12),
+        Text(
+          l10n.appName,
+          style: Theme.of(context)
+              .textTheme
+              .titleLarge
+              ?.copyWith(color: AppColors.primary, fontWeight: FontWeight.w800),
+        ),
+        const Spacer(),
+        // Activity / history
+        _circleButton(
+          icon: Icons.history,
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const ActivityScreen()),
+          ),
+        ),
+        const SizedBox(width: 8),
+        if (appState.apiError != null)
+          Container(
+            margin: const EdgeInsets.only(right: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.surface,
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: const Icon(Icons.cloud_off, color: AppColors.error, size: 18),
+          ),
+        // EMERGENCY shortcut (Stitch red pill).
+        GestureDetector(
+          onTap: _callEmergency,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            decoration: BoxDecoration(
+              color: AppColors.error,
+              borderRadius: BorderRadius.circular(24),
+              boxShadow: [
+                BoxShadow(
+                  color: AppColors.error.withValues(alpha: 0.3),
+                  blurRadius: 10,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
+            child: Text(
+              l10n.emergency,
+              style: const TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w700,
+                fontSize: 13,
+                letterSpacing: 0.5,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _circleButton({required IconData icon, required VoidCallback onTap}) {
+    return Material(
+      color: Theme.of(context).colorScheme.surface,
+      shape: const CircleBorder(),
+      elevation: 2,
+      shadowColor: Colors.black26,
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: Icon(icon, color: Theme.of(context).colorScheme.onSurface),
+        ),
+      ),
+    );
+  }
+
+  /// The resume banner for a LIVE request (filled, primary) and the quieter
+  /// card for a booking ([secondary]), which sits beside the dispatch UI
+  /// instead of replacing it.
+  Widget _buildResumeBanner(
+    BuildContext context,
+    TowRequestModel request, {
+    bool secondary = false,
+  }) {
+    final l10n = AppLocalizations.of(context);
+    final colorScheme = Theme.of(context).colorScheme;
+    final isScheduled = request.status == RequestStatus.scheduled;
+    // The customer reads one of the four trip states, never a raw enum.
+    final tripState = isScheduled
+        ? (request.scheduledAt != null
+            ? '${l10n.scheduledFor} ${DateFormat('MMM d • h:mm a').format(request.scheduledAt!.toLocal())}'
+            : l10n.statusScheduled)
+        : l10n.tripStatusLabel(request.status.apiValue);
+    // Drawn from the offline cache: this is the last state we were told, not
+    // the live one, and it is labelled rather than presented as current.
+    final subtitle =
+        _activeFromCache ? '$tripState · ${l10n.noConnection}' : tripState;
+    final onColor = secondary ? colorScheme.onSurface : Colors.white;
+    final accentColor = secondary ? AppColors.primary : Colors.white;
+    return Material(
+      color: secondary ? colorScheme.surfaceContainerHighest : AppColors.primary,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => _openTracking(request),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            children: [
+              Icon(
+                isScheduled ? Icons.calendar_month : Icons.assistant_navigation,
+                color: accentColor,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      isScheduled
+                          ? l10n.requestScheduled
+                          : l10n.activeRequestBanner,
+                      style: TextStyle(
+                        color: onColor,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 15,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: TextStyle(
+                        color: onColor.withValues(alpha: 0.85),
+                        fontSize: 13,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Text(
+                l10n.resume,
+                style: TextStyle(
+                    color: accentColor, fontWeight: FontWeight.w700),
+              ),
+              Icon(Icons.chevron_right, color: accentColor),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// The launch health check only INFORMS. A blip on opening the app must
+  /// never take "Request Help Now" away, so this says the connection looked
+  /// bad and offers a re-check — the button stays live either way.
+  Widget _buildConnectionWarning(BuildContext context, AppState appState) {
+    final l10n = AppLocalizations.of(context);
     return Container(
+      padding: const EdgeInsetsDirectional.fromSTEB(14, 4, 4, 4),
       decoration: BoxDecoration(
-        color: AppColors.surface,
-        shape: BoxShape.circle,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.1),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
+        color: AppColors.warning.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.warning.withValues(alpha: 0.3)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.cloud_off, size: 18, color: AppColors.warning),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              l10n.noConnection,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+          TextButton(
+            onPressed: appState.initialize,
+            child: Text(l10n.retry),
           ),
         ],
       ),
-      child: IconButton(
-        icon: const Icon(Icons.arrow_back),
-        onPressed: () => Navigator.of(context).pop(),
+    );
+  }
+
+  /// The policies could not be read. A covered customer must not be shown
+  /// "pay myself" as the settled answer because a GET failed, so the question
+  /// is left open on screen with the read one tap away. The dispatch button
+  /// stays live underneath and resolves the cover one more time on its way
+  /// out — an emergency is never gated on an insurer.
+  Widget _buildCoverageUnknownCard(
+      BuildContext context, AppLocalizations l10n) {
+    return Container(
+      padding: const EdgeInsetsDirectional.fromSTEB(14, 4, 4, 4),
+      decoration: BoxDecoration(
+        color: AppColors.warning.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.warning.withValues(alpha: 0.3)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.verified_user, size: 18, color: AppColors.warning),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              '${l10n.myInsurance} · ${l10n.noConnection}',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+          TextButton(
+            onPressed: _loadCoverage,
+            child: Text(l10n.retry),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLocationDeniedBanner(BuildContext context, AppState appState) {
+    final l10n = AppLocalizations.of(context);
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.error.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.error.withValues(alpha: 0.3)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.location_off, color: AppColors.error),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      l10n.locationPermissionTitle,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.error,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      l10n.locationPermissionMessage,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TextButton(
+                onPressed: () => appState.openLocationSettings(),
+                child: Text(l10n.openSettings),
+              ),
+              TextButton(
+                onPressed: () =>
+                    appState.retryLocation().then((_) => _loadEta()),
+                child: Text(l10n.retry),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// One control, two answers: let the insurer be billed, or pay for it. The
+  /// choice decides which trucks can ever see the request, so it sits right
+  /// above the button rather than behind a menu.
+  Widget _buildPayerChoice(BuildContext context, AppLocalizations l10n) {
+    final covered = _selectedCoverage;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: _payerPill(
+                context,
+                selected: covered != null,
+                icon: Icons.verified_user,
+                title: l10n.useMyInsurance,
+                subtitle: covered?.payer.name,
+                showMore: covered != null && _coverage.length > 1,
+                onTap: _useInsurance,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: _payerPill(
+                context,
+                selected: covered == null,
+                icon: Icons.account_balance_wallet_outlined,
+                title: l10n.payMyself,
+                onTap: () => setState(() {
+                  _payMyself = true;
+                  _coverageExplicit = false;
+                  _selectedCoverage = null;
+                }),
+              ),
+            ),
+          ],
+        ),
+        if (covered != null) ...[
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              const Icon(Icons.check_circle,
+                  size: 16, color: AppColors.success),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  '${l10n.coveredBy} ${covered.payer.name} · ${l10n.youPayNothing}',
+                  maxLines: 2,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _payerPill(
+    BuildContext context, {
+    required bool selected,
+    required IconData icon,
+    required String title,
+    required VoidCallback onTap,
+    String? subtitle,
+    bool showMore = false,
+  }) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Material(
+      color: selected
+          ? colorScheme.surfaceContainerHighest
+          : colorScheme.surface,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: selected ? AppColors.primaryContainer : colorScheme.outline,
+              width: selected ? 2 : 1,
+            ),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                icon,
+                size: 20,
+                color: selected
+                    ? AppColors.primary
+                    : colorScheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: selected
+                            ? colorScheme.onSurface
+                            : colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    if (subtitle != null && subtitle.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              if (showMore)
+                Icon(Icons.expand_more,
+                    size: 18, color: colorScheme.onSurfaceVariant),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -181,21 +1319,32 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
     AppState appState,
     RequesterState requesterState,
   ) {
+    final l10n = AppLocalizations.of(context);
+    final pickup = _effectivePickup(appState);
+    final busy = _dispatching || requesterState.isSearching;
+    // A booking for later is not an emergency in progress: it shows as a
+    // secondary card and the one-tap path stays exactly where it was. Only a
+    // LIVE request takes the dispatch UI's place, because that one is resumed
+    // from the banner instead.
+    final active = _activeRequest;
+    final isBooking = active?.status == RequestStatus.scheduled;
+    final liveRequest = isBooking ? null : active;
+    final booking = isBooking ? active : null;
     return Container(
       padding: EdgeInsets.fromLTRB(
-        24,
-        24,
-        24,
-        MediaQuery.of(context).padding.bottom + 24,
+        20,
+        16,
+        20,
+        MediaQuery.of(context).padding.bottom + 20,
       ),
       decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
-        boxShadow: [
+        color: Theme.of(context).colorScheme.surface,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        boxShadow: const [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.08),
+            color: Color(0x1F000000),
             blurRadius: 20,
-            offset: const Offset(0, -4),
+            offset: Offset(0, -4),
           ),
         ],
       ),
@@ -203,112 +1352,213 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Handle
           Center(
             child: Container(
-              width: 40,
-              height: 4,
+              width: 44,
+              height: 5,
               decoration: BoxDecoration(
-                color: AppColors.border,
-                borderRadius: BorderRadius.circular(2),
+                color: Theme.of(context).colorScheme.outline,
+                borderRadius: BorderRadius.circular(3),
               ),
             ),
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 16),
 
-          // Location info
-          Row(
-            children: [
-              Container(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  color: AppColors.userMarker.withValues(alpha: 0.1),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.location_on,
-                  color: AppColors.userMarker,
-                ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Your Location',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      appState.currentLocation != null
-                          ? '${appState.currentLocation!.latitude.toStringAsFixed(4)}, ${appState.currentLocation!.longitude.toStringAsFixed(4)}'
-                          : 'Getting location...',
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
-              ),
-              // Refresh location button
-              IconButton(
-                icon: const Icon(Icons.refresh),
-                onPressed: () => appState.refreshLocation(),
-              ),
-            ],
-          ),
-
-          const SizedBox(height: 24),
-
-          // API error message
-          if (appState.apiError != null) ...[
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: AppColors.warning.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Row(
-                children: [
-                  const Icon(Icons.warning, color: AppColors.warning, size: 20),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      appState.apiError!,
-                      style: const TextStyle(fontSize: 12, color: AppColors.warning),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+          // GPS permission denial — offer "open settings" / "retry" instead of
+          // silently showing a map centred on nothing.
+          if (appState.locationPermissionDenied) ...[
+            _buildLocationDeniedBanner(context, appState),
             const SizedBox(height: 16),
           ],
 
-          // Emergency button
-          EmergencyButton(
-            label: 'Request Towing',
-            icon: Icons.local_shipping,
-            isLoading: requesterState.isSearching,
-            onPressed: requesterState.isSearching || appState.apiError != null 
-                ? null 
-                : _handleRequestTowing,
-          ),
+          // Backend looked unreachable at launch — a warning, never a gate.
+          if (appState.apiError != null) ...[
+            _buildConnectionWarning(context, appState),
+            const SizedBox(height: 16),
+          ],
 
-          const SizedBox(height: 16),
+          // Resume banner — shown whenever there's a live request so backing
+          // out of tracking never loses it.
+          if (liveRequest != null) ...[
+            _buildResumeBanner(context, liveRequest),
+            const SizedBox(height: 16),
+          ],
 
-          // Info text
-          Center(
-            child: Text(
-              'Cash payment to the driver',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: AppColors.textTertiary,
-              ),
+          // A booking for later never stands between the customer and a truck:
+          // it sits above the untouched emergency path as a quiet card.
+          if (booking != null) ...[
+            _buildResumeBanner(context, booking, secondary: true),
+            const SizedBox(height: 16),
+          ],
+
+          // Location row (Stitch search bar / your-location).
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+            decoration: BoxDecoration(
+              color: Theme.of(context).scaffoldBackgroundColor,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Theme.of(context).colorScheme.outline),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  _pickupOverride != null
+                      ? Icons.location_on
+                      : Icons.my_location,
+                  color: Theme.of(context).colorScheme.onSurface,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(l10n.yourLocation,
+                          style: Theme.of(context).textTheme.bodySmall),
+                      const SizedBox(height: 2),
+                      Text(
+                        pickup != null
+                            ? (pickup.address ??
+                                '${pickup.latitude.toStringAsFixed(4)}, ${pickup.longitude.toStringAsFixed(4)}')
+                            : l10n.gettingLocation,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context)
+                            .textTheme
+                            .titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w600),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.refresh, color: AppColors.primary),
+                  onPressed: () {
+                    setState(() => _pickupOverride = null);
+                    appState.refreshLocation().then((_) => _loadEta());
+                  },
+                ),
+              ],
             ),
           ),
+
+          // Optional refinement — never in the way of the main button.
+          if (liveRequest == null)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                onPressed: _adjustPin,
+                icon: const Icon(Icons.edit_location_alt, size: 18),
+                label: Text(l10n.adjustPin),
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColors.primary,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  visualDensity: VisualDensity.compact,
+                ),
+              ),
+            ),
+
+          // New-request UI is hidden only while a request is LIVE — the
+          // customer resumes that one via the banner above (never orphan a
+          // request). A booking for later leaves it fully available.
+          if (liveRequest == null) ...[
+            const SizedBox(height: 20),
+
+            // Service selector.
+            Text(l10n.selectService,
+                style: Theme.of(context).textTheme.headlineSmall),
+            const SizedBox(height: 12),
+            ServiceSelector(
+              selected: _selectedService,
+              onSelected: _onServiceSelected,
+            ),
+
+            // Who pays, in three states and never two. While the policies are
+            // still being read, say so. When the read FAILED, say that too and
+            // offer it again — "pay myself" as the only thing on screen would
+            // turn a dropped connection into a bill on a tow the customer's
+            // insurer owes. Only once the backend has actually answered is the
+            // choice shown, and then only to a customer who has cover, so the
+            // one-tap dispatch is never slowed down for everybody else. A tap
+            // during any of the three still resolves the cover before the
+            // request is created.
+            if (_coverageStatus == _CoverageStatus.failed) ...[
+              const SizedBox(height: 20),
+              _buildCoverageUnknownCard(context, l10n),
+              // Policies from an earlier good read are still a real answer —
+              // only the refresh failed, so the choice stays usable.
+              if (_coverage.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                _buildPayerChoice(context, l10n),
+              ],
+            ] else if (_coverageStatus == _CoverageStatus.loading) ...[
+              const SizedBox(height: 20),
+              Row(
+                children: [
+                  const SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    l10n.myInsurance,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
+              ),
+            ] else if (_coverage.isNotEmpty) ...[
+              const SizedBox(height: 20),
+              _buildPayerChoice(context, l10n),
+            ],
+
+            const SizedBox(height: 20),
+
+            // ONE TAP — creates the request from the fix above and opens
+            // tracking. Nothing else stands between the customer and a truck:
+            // a cached health result is a warning above, never a gate here,
+            // and a real failure comes back from the call itself with a retry.
+            EmergencyButton(
+              label: l10n.requestHelpNow,
+              icon: Icons.arrow_forward,
+              isLoading: busy,
+              onPressed: busy ? null : _dispatchNow,
+            ),
+
+            if (busy) ...[
+              const SizedBox(height: 10),
+              Center(
+                child: Text(
+                  l10n.requestingHelp,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+            ] else if (_etaLoaded && !_etaFailed) ...[
+              const SizedBox(height: 10),
+              Center(
+                child: Text(
+                  _nearestProviderKm != null
+                      ? '${l10n.estArrival}: ~${_etaMinutes()} ${l10n.min}'
+                      : l10n.noProvidersNearby,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+            ],
+
+            // Non-emergency path. Scheduling lives here only — it must never
+            // slow the tap above down.
+            const SizedBox(height: 4),
+            Center(
+              child: TextButton.icon(
+                onPressed: busy ? null : _bookForLater,
+                icon: const Icon(Icons.calendar_month, size: 18),
+                label: Text(l10n.bookForLater),
+                style: TextButton.styleFrom(
+                  foregroundColor:
+                      Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );

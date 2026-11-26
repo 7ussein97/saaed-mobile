@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import '../../core/l10n/app_localizations.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/utils/text_utils.dart';
 import '../../data/models/models.dart';
 
 /// Card displaying provider information.
@@ -36,12 +38,13 @@ class ProviderCard extends StatelessWidget {
   }
 
   Widget _buildCompactCard(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: Theme.of(context).colorScheme.surface,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: Theme.of(context).colorScheme.outline),
       ),
       child: Row(
         children: [
@@ -51,11 +54,24 @@ class ProviderCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  provider.name,
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        provider.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    if (provider.isVerified) ...[
+                      const SizedBox(width: 4),
+                      const Icon(Icons.verified,
+                          size: 16, color: AppColors.info),
+                    ],
+                  ],
                 ),
                 const SizedBox(height: 4),
                 Row(
@@ -71,9 +87,12 @@ class ProviderCard extends StatelessWidget {
                     ),
                     if (distanceKm != null) ...[
                       const SizedBox(width: 8),
-                      const Icon(Icons.location_on, size: 14, color: AppColors.textTertiary),
+                      Icon(Icons.location_on,
+                          size: 14,
+                          color:
+                              Theme.of(context).colorScheme.onSurfaceVariant),
                       Text(
-                        ' ${distanceKm!.toStringAsFixed(1)} km',
+                        ' ${distanceKm!.toStringAsFixed(1)} ${l10n.km}',
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                     ],
@@ -90,9 +109,8 @@ class ProviderCard extends StatelessWidget {
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Text(
-                '${etaMinutes!.ceil()} min',
+                '${etaMinutes!.ceil()} ${l10n.minutesShort}',
                 style: const TextStyle(
-                  fontFamily: 'Outfit',
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
                   color: AppColors.accent,
@@ -105,12 +123,13 @@ class ProviderCard extends StatelessWidget {
   }
 
   Widget _buildFullCard(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: Theme.of(context).colorScheme.surface,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: Theme.of(context).colorScheme.outline),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.05),
@@ -130,11 +149,28 @@ class ProviderCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      provider.name,
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            provider.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context)
+                                .textTheme
+                                .titleLarge
+                                ?.copyWith(fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        if (provider.isVerified) ...[
+                          const SizedBox(width: 6),
+                          Tooltip(
+                            message: l10n.verified,
+                            child: const Icon(Icons.verified,
+                                size: 18, color: AppColors.info),
+                          ),
+                        ],
+                      ],
                     ),
                     const SizedBox(height: 4),
                     Row(
@@ -149,7 +185,7 @@ class ProviderCard extends StatelessWidget {
                         ),
                         const SizedBox(width: 4),
                         Text(
-                          '(${provider.completedJobs} jobs)',
+                          '(${provider.completedJobs} ${l10n.jobs})',
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
                       ],
@@ -167,11 +203,11 @@ class ProviderCard extends StatelessWidget {
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                    const Text(
-                      'min',
+                    Text(
+                      l10n.minutesShort,
                       style: TextStyle(
                         fontSize: 12,
-                        color: AppColors.textSecondary,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
                       ),
                     ),
                   ],
@@ -204,7 +240,8 @@ class ProviderCard extends StatelessWidget {
               children: [
                 _InfoChip(
                   icon: Icons.location_on,
-                  label: '${distanceKm!.toStringAsFixed(1)} km away',
+                  label:
+                      '${l10n.distance}: ${distanceKm!.toStringAsFixed(1)} ${l10n.km}',
                 ),
               ],
             ),
@@ -219,7 +256,7 @@ class ProviderCard extends StatelessWidget {
                   child: OutlinedButton.icon(
                     onPressed: onCall,
                     icon: const Icon(Icons.phone, size: 20),
-                    label: const Text('Call'),
+                    label: Text(l10n.call),
                     style: OutlinedButton.styleFrom(
                       padding: const EdgeInsets.symmetric(vertical: 12),
                     ),
@@ -243,9 +280,8 @@ class ProviderCard extends StatelessWidget {
       ),
       child: Center(
         child: Text(
-          provider.name.split(' ').map((n) => n[0]).take(2).join(),
+          initialsOf(provider.name),
           style: TextStyle(
-            fontFamily: 'Outfit',
             fontSize: size * 0.35,
             fontWeight: FontWeight.w600,
             color: Colors.white,
@@ -270,21 +306,21 @@ class _InfoChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: AppColors.surfaceVariant,
+        color: Theme.of(context).colorScheme.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(8),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 16, color: AppColors.textSecondary),
+          Icon(icon,
+              size: 16, color: Theme.of(context).colorScheme.onSurfaceVariant),
           const SizedBox(width: 6),
           Text(
             label,
-            style: const TextStyle(
-              fontFamily: 'Outfit',
+            style: TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w500,
-              color: AppColors.textSecondary,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
             ),
           ),
         ],

@@ -1,188 +1,107 @@
-# Saaed - Vehicle Towing Service Platform
+# Saaed — Vehicle Towing & Roadside Assistance (Flutter App)
 
-A professional MVP for a vehicle towing service platform built with Flutter. This app connects users who need towing services with nearby service providers (flatbed, tow truck, recovery vehicles).
+Saaed connects customers who need roadside help (towing, flat tire, fuel delivery, jump start) with nearby service providers in Oman. One app serves both roles — customers and tow-truck operators — backed by the ASP.NET Core API in `../ServiceProvider`.
 
 ![Flutter](https://img.shields.io/badge/Flutter-3.10+-blue.svg)
-![Dart](https://img.shields.io/badge/Dart-3.0+-blue.svg)
-![License](https://img.shields.io/badge/License-MIT-green.svg)
+![Dart](https://img.shields.io/badge/Dart-3.10+-blue.svg)
 
 ## Features
 
-### For Users (Service Requesters)
-- 📍 Auto-detect current location
-- 🔍 Find nearby available tow truck providers
-- 📱 Real-time tracking of provider en route
-- 📞 Direct call to assigned provider
-- ❌ Cancel request capability
+### For Customers (Requesters)
+- 📍 GPS pickup with map-based location picker (center-pin, reverse geocoding)
+- 🛠️ Service types: Towing, Flat Tire, Fuel Delivery, Jump Start
+- 🏁 Optional drop-off destination (towing fare computed per km)
+- 🕐 Schedule a request for later, or request immediately
+- 📷 Attach a photo of the vehicle/problem
+- 💰 Up-front fare estimate (OMR), final fare on completion
+- 🤝 Mutual accept: a provider proposes, you confirm or decline
+- 📱 Live provider tracking with road route and ETA
+- 💬 In-app chat with the assigned provider
+- ⭐ Rate the provider after completion
+- 🚨 One-tap emergency call (9999)
 
-### For Providers (Tow Truck Operators)
-- 🔄 Toggle availability status (Online/Offline)
-- 📬 Receive incoming service requests
-- ✅ Accept or reject requests
-- 🗺️ Navigate to user location
-- 📊 View job statistics
+### For Providers (Operators)
+- 🔄 Online/Offline availability toggle
+- 📬 Targeted incoming requests (within your service radius, matching your offered services)
+- 🗺️ Turn-by-turn handoff to Google Maps; in-app route to pickup and drop-off
+- 📊 Earnings dashboard (today / week / total) and job stats
+- ✅ Verified badge (admin-granted)
+- 💬 In-app chat with the customer
+- ⭐ Rate the customer after completion
 
-### Technical Features
-- 🗺️ OpenStreetMap integration (100% free, no API keys)
-- 📍 Simulated real-time location tracking
-- 🏗️ Clean, modular architecture
-- 🔌 Ready for backend integration
-
-## Screenshots
-
-*Coming soon*
+### Technical
+- 🗺️ OpenStreetMap via `flutter_map` (CartoDB tiles, dark tiles in dark mode) — no API keys
+- 🛣️ OSRM road routing (override server with `--dart-define=ROUTING_BASE_URL=...`)
+- ⚡ SignalR real-time push (payload-first, 30s REST polling as fallback)
+- 🔐 Phone + OTP login, JWT persisted in `flutter_secure_storage`, sliding session
+- 🌐 English + Arabic (RTL) with persisted language choice
+- 🌙 Light / Dark / System theme, persisted
+- 📡 Provider GPS: 10s idle push, 5s live streaming during an active job
 
 ## Architecture
 
 ```
 lib/
-├── main.dart                    # App entry point
+├── main.dart                    # Bootstrap: ApiService, AuthService, providers, theme/locale
 ├── core/
-│   ├── constants/              # App-wide constants
-│   ├── theme/                  # Colors, typography, theme
-│   └── services/               # Location services
-├── data/
-│   ├── models/                 # Data models
-│   ├── repositories/           # Data access layer
-│   └── mock/                   # Mock data for development
+│   ├── constants/               # API endpoints, fares, tunables, map tiles
+│   ├── l10n/                    # Hand-rolled en/ar localization
+│   ├── services/                # ApiService (REST), AuthService, RealtimeService (SignalR),
+│   │                            #   RealLocationService (GPS), RoutingService (OSRM)
+│   ├── theme/                   # Light + dark Material 3 themes (Safety Orange / Deep Navy)
+│   └── utils/
+├── data/models/                 # TowRequestModel, ServiceProviderModel, ChatMessageModel, ...
 ├── features/
-│   ├── home/                   # Role selection screen
-│   ├── requester/              # User requesting service
-│   │   └── screens/
-│   └── provider/               # Service provider screens
-│       └── screens/
+│   ├── auth/                    # Login + OTP screens, AuthGate routing
+│   ├── home/                    # Role chooser
+│   ├── requester/screens/       # Request flow, location picker, live tracking
+│   ├── provider/screens/        # Dashboard, active job, service-in-progress, settings, registration
+│   ├── chat/                    # Shared in-app chat screen
+│   └── activity/                # Request history (both roles)
 └── shared/
-    ├── widgets/                # Reusable UI components
-    └── providers/              # State management
+    ├── providers/               # AppState, RequesterState, ProviderState, ThemeProvider, LocaleProvider
+    └── widgets/                 # AppMap (animated camera, smooth markers, routes), shared UI
 ```
+
+## Request Lifecycle
+
+```
+Scheduled → Searching → AwaitingCustomer → Accepted → Arrived → InProgress → Completed
+                ↑              │ (decline)                (Cancelled possible until Accepted)
+                └──────────────┘
+```
+
+- Providers **propose** themselves (`AwaitingCustomer`); the customer **confirms** or declines.
+- Provider GPS streams to the customer only after confirmation.
+- Scheduled requests are promoted to `Searching` by a backend worker when due.
 
 ## Getting Started
 
-### Prerequisites
-- Flutter SDK ^3.10.0
-- Dart SDK ^3.0.0
+1. Start the backend (see `../ServiceProvider`) — it listens on `http://localhost:5268` and auto-applies migrations.
+2. Install dependencies and run:
 
-### Installation
-
-1. Clone the repository:
-```bash
-git clone https://github.com/yourusername/saaed.git
-cd saaed
-```
-
-2. Install dependencies:
 ```bash
 flutter pub get
 ```
 
-3. Run the app:
 ```bash
-flutter run
+flutter run --dart-define=API_BASE_URL=http://<your-machine-ip>:5268/api
 ```
 
-### Optional: Custom Fonts
+Without the define, the app targets `http://localhost:5268/api` (works on emulators with host loopback; physical devices need your LAN IP or `adb reverse`).
 
-To use the Outfit font (recommended for best appearance):
+Dev OTP code is `1234` (echoed by the backend in Development only).
 
-1. Download Outfit from [Google Fonts](https://fonts.google.com/specimen/Outfit)
-2. Place the `.ttf` files in `assets/fonts/`
-3. Uncomment the fonts section in `pubspec.yaml`
+## Configuration
 
-## Usage
+| Define | Default | Purpose |
+|--------|---------|---------|
+| `API_BASE_URL` | `http://localhost:5268/api` | Backend base URL (use HTTPS in release) |
+| `ROUTING_BASE_URL` | public OSRM demo server | Self-hosted OSRM for production |
 
-### As a User Needing Help
-1. Open the app and tap "I Need Help"
-2. Your location is auto-detected
-3. Tap "Request Towing"
-4. Wait for a provider to accept
-5. Track the provider on the map
-6. Meet the provider when they arrive
-7. Pay in cash
+## Not Yet Wired (external accounts required)
 
-### As a Service Provider
-1. Open the app and tap "I'm a Provider"
-2. Toggle your availability to "Online"
-3. Wait for incoming requests
-4. Accept or reject requests
-5. Navigate to the user
-6. Mark arrival and complete the job
-
-## Future Integration Points
-
-The codebase is designed for easy integration with real backend services:
-
-### Authentication
-```dart
-// In main.dart, before runApp():
-await Firebase.initializeApp();
-// Add FirebaseAuthProvider to MultiProvider
-```
-
-### Real-time Database
-```dart
-// Replace MockProviderRepository with:
-class FirebaseProviderRepository implements IProviderRepository {
-  // Implement using Firestore
-}
-```
-
-### Live Location
-```dart
-// Replace MockLocationService with:
-class RealLocationService implements ILocationService {
-  // Use geolocator package
-}
-```
-
-### Push Notifications
-```dart
-// In main.dart:
-await FirebaseMessaging.instance.requestPermission();
-// Handle incoming notifications
-```
-
-### Payments
-```dart
-// In request completion flow:
-// Add Stripe/PayPal payment sheet
-```
-
-## Key Files
-
-| File | Description |
-|------|-------------|
-| `lib/main.dart` | App entry point, providers setup |
-| `lib/data/models/` | Core data structures |
-| `lib/data/repositories/` | Data access abstraction |
-| `lib/shared/providers/` | State management |
-| `lib/shared/widgets/app_map.dart` | Map component |
-| `lib/features/requester/` | User request flow |
-| `lib/features/provider/` | Provider workflow |
-
-## Dependencies
-
-| Package | Purpose |
-|---------|---------|
-| `flutter_map` | OpenStreetMap display |
-| `latlong2` | Geographic calculations |
-| `provider` | State management |
-| `uuid` | Unique ID generation |
-| `intl` | Internationalization |
-
-## Contributing
-
-1. Fork the repository
-2. Create a feature branch
-3. Make your changes
-4. Run tests: `flutter test`
-5. Submit a pull request
-
-## License
-
-This project is licensed under the MIT License.
-
-## Acknowledgments
-
-- OpenStreetMap for free map tiles
-- Flutter team for the amazing framework
-- Google Fonts for the Outfit typeface
+- **SMS OTP delivery** — backend has the hook (Twilio/Unifonic/Omantel) but dev uses code `1234`.
+- **Push notifications (FCM)** — events arrive via SignalR while the app runs; background push needs a Firebase project.
+- **Online payments** — fares are computed and shown; collection is cash-to-driver. Thawani/AmwalPay integration point is the completion flow.
+- **Release signing** — `android/app/build.gradle.kts` still signs release builds with the debug keystore.

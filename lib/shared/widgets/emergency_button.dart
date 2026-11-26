@@ -68,7 +68,7 @@ class _EmergencyButtonState extends State<EmergencyButton>
 
   @override
   Widget build(BuildContext context) {
-    final bgColor = widget.backgroundColor ?? AppColors.accent;
+    final bgColor = widget.backgroundColor ?? AppColors.primary;
     final fgColor = widget.foregroundColor ?? Colors.white;
     final isEnabled = widget.onPressed != null && !widget.isLoading;
     final effectiveBgColor = isEnabled ? bgColor : AppColors.textTertiary;
@@ -78,7 +78,7 @@ class _EmergencyButtonState extends State<EmergencyButton>
       onTapDown: isEnabled ? _handleTapDown : null,
       onTapUp: isEnabled ? _handleTapUp : null,
       onTapCancel: isEnabled ? _handleTapCancel : null,
-      onTap: widget.onPressed,
+      onTap: isEnabled ? widget.onPressed : null,
       child: AnimatedBuilder(
         animation: _scaleAnimation,
         builder: (context, child) {
@@ -89,15 +89,15 @@ class _EmergencyButtonState extends State<EmergencyButton>
         },
         child: Container(
           width: double.infinity,
-          height: 80,
+          height: 64,
           decoration: BoxDecoration(
             color: effectiveBgColor,
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(14),
             boxShadow: isEnabled ? [
               BoxShadow(
-                color: effectiveBgColor.withValues(alpha: 0.4),
-                blurRadius: 20,
-                offset: const Offset(0, 8),
+                color: effectiveBgColor.withValues(alpha: 0.35),
+                blurRadius: 16,
+                offset: const Offset(0, 6),
               ),
             ] : null,
           ),
@@ -124,7 +124,6 @@ class _EmergencyButtonState extends State<EmergencyButton>
                     Text(
                       widget.label,
                       style: TextStyle(
-                        fontFamily: 'Outfit',
                         fontSize: 20,
                         fontWeight: FontWeight.w700,
                         color: effectiveFgColor,
@@ -160,7 +159,7 @@ class SecondaryButton extends StatelessWidget {
       onPressed: onPressed,
       style: OutlinedButton.styleFrom(
         side: BorderSide(
-          color: borderColor ?? AppColors.border,
+          color: borderColor ?? Theme.of(context).colorScheme.outline,
           width: 1.5,
         ),
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
