@@ -219,15 +219,9 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
       VehicleModel.fromJson,
     );
     if (!mounted) return;
-    // Only a 200 settles whether this customer is covered. Dispatch never
-    // depends on the read succeeding, but a read that did not succeed is kept
-    // as an unknown rather than folded into "no insurance".
-    if (coverage == null) {
-      setState(() => _coverageStatus = _CoverageStatus.failed);
-      return;
-    }
     // The cars are a separate read: losing them costs the non-covered dispatch
-    // its default car, which is not a reason to call the cover unknown.
+    // its default car, which is not a reason to call the cover unknown — and a
+    // coverage read that failed is no reason to drop cars that did arrive.
     var defaultVehicle = _defaultVehicle;
     if (vehicles != null) {
       defaultVehicle = null;
@@ -238,6 +232,16 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
         }
       }
       defaultVehicle ??= vehicles.isEmpty ? null : vehicles.first;
+    }
+    // Only a 200 settles whether this customer is covered. Dispatch never
+    // depends on the read succeeding, but a read that did not succeed is kept
+    // as an unknown rather than folded into "no insurance".
+    if (coverage == null) {
+      setState(() {
+        _defaultVehicle = defaultVehicle;
+        _coverageStatus = _CoverageStatus.failed;
+      });
+      return;
     }
     final previous = _selectedCoverage;
     setState(() {
@@ -636,6 +640,14 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
     await _resolveCoverageForDispatch();
     if (!mounted) return;
     final coverage = _selectedCoverage;
+    // The policies still have not answered, so this request leaves with no
+    // payer on it — a billable job for someone who may well be covered. The tap
+    // is never held up for an insurer, but it does not go out without a word
+    // either: the question is put back in front of the customer the moment help
+    // is on its way.
+    final coverageUnknown = coverage == null &&
+        !_payMyself &&
+        _coverageStatus != _CoverageStatus.loaded;
     final previousId = _requesterState.currentRequest?.id;
     await _requesterState.requestTowing(
       userLocation: pickup,
@@ -675,6 +687,7 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
         _showBookingBlocked(created);
         return;
       }
+      if (coverageUnknown) _showCoverageUnknown();
       await Navigator.of(context).push(
         MaterialPageRoute(
           builder: (context) => ChangeNotifierProvider.value(
