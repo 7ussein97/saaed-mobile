@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  DEBUG BUILDS ONLY. This file lives in src/debug, so it is merged into debug
+  APKs and never into a release build - release keeps Android's default, which
+  blocks cleartext HTTP outright.
+
+  Plain http:// is needed in development because the dev backend runs on the
+  LAN without a certificate. Permitting it broadly (rather than pinning one
+  address) keeps working when the machine's DHCP address changes.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>
