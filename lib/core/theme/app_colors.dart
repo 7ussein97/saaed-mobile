@@ -9,6 +9,13 @@ import 'package:flutter/material.dart';
 /// - **Deep Navy** grounds structural icons and the user's own map marker.
 /// - A warm **cream surface** minimises glare while staying clean.
 ///
+/// Apart from the dark section at the bottom these are the LIGHT tones, and
+/// they belong in the theme definitions and in fills, borders and tints. Brand
+/// TEXT and icons on a themed surface come from
+/// `Theme.of(context).colorScheme.primary` instead — the deep tone on cream,
+/// the bright tone on navy. [primary] used directly as a foreground carries
+/// about 2.2:1 against a dark surface.
+///
 /// The constant *names* are preserved from the previous (navy/grey) palette so
 /// the rest of the app keeps compiling — only the values changed.
 class AppColors {
@@ -18,13 +25,17 @@ class AppColors {
   static const Color primary = Color(0xFF904D00); // surface-tint / primary
   static const Color primaryLight = Color(0xFFB36A1F);
   static const Color primaryDark = Color(0xFF6E3900); // on-primary-fixed-variant
-  static const Color primaryContainer = Color(0xFFFF8C00); // bright safety orange
   static const Color onPrimaryContainer = Color(0xFF623200);
 
-  // Accent — bright Safety Orange used for highlights, chips, markers, sliders.
+  // Accent — the one bright Safety Orange: highlights, chips, markers, sliders
+  // and the light scheme's primary container.
   static const Color accent = Color(0xFFFF8C00);
   static const Color accentLight = Color(0xFFFFB77D); // inverse-primary
   static const Color accentDark = Color(0xFFC46E00);
+
+  /// The light scheme's container tone — the same brand accent under the name
+  /// Material expects. Reach for [accent].
+  static const Color primaryContainer = accent;
 
   // Secondary — Deep Navy (structure, user marker, secondary text).
   static const Color navy = Color(0xFF4F6073);
@@ -83,6 +94,7 @@ class AppColors {
   static const Color darkTextTertiary = Color(0xFF7F8B9A);
 
   static const Color darkSuccess = Color(0xFF5DBB7A);
+  static const Color darkWarning = Color(0xFFE8A33E);
   static const Color darkError = Color(0xFFFFB4AB);
   static const Color darkInfo = Color(0xFF7CC8F0);
 }

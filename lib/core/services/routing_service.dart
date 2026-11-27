@@ -3,6 +3,8 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 
+import '../constants/app_constants.dart';
+
 /// Service for getting navigation routes using OSRM (Open Source Routing Machine).
 /// This is a free routing service that works with OpenStreetMap.
 class RoutingService {
@@ -12,6 +14,13 @@ class RoutingService {
     'ROUTING_BASE_URL',
     defaultValue: 'https://router.project-osrm.org/route/v1/driving',
   );
+
+  /// The OSRM demo server's usage policy, like the OpenStreetMap tile servers',
+  /// expects a User-Agent that identifies the calling application.
+  static const Map<String, String> _headers = {
+    'User-Agent':
+        '${AppConstants.appName}/1.0 (${AppConstants.packageIdentifier})',
+  };
 
   /// A stalled route fetch would leave the map's in-flight guard set forever,
   /// so the polyline and ETA never arrive and nothing retries them.
@@ -30,9 +39,8 @@ class RoutingService {
       final url = '$_baseUrl/$startLng,$startLat;$endLng,$endLat'
           '?overview=full&geometries=geojson&steps=true';
 
-      debugPrint('Fetching route: $url');
-
-      final response = await http.get(Uri.parse(url)).timeout(_timeout);
+      final response =
+          await http.get(Uri.parse(url), headers: _headers).timeout(_timeout);
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
@@ -60,10 +68,16 @@ class RoutingService {
         }
       }
       
-      debugPrint('Failed to get route: ${response.statusCode}');
+      // Never log the URL or the exception itself — both carry the customer's
+      // live coordinates, and debugPrint still runs in a release build.
+      if (kDebugMode) {
+        debugPrint('Route request failed: HTTP ${response.statusCode}');
+      }
       return null;
     } catch (e) {
-      debugPrint('Error getting route: $e');
+      if (kDebugMode) {
+        debugPrint('Route request failed: ${e.runtimeType}');
+      }
       return null;
     }
   }

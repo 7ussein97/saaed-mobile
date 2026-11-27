@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 // `intl` also exports a `TextDirection`, which would shadow the framework's
-// and break the RTL checks below — only the formatter is needed here.
+// own — only the formatter is needed here.
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -160,17 +160,21 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
               ),
 
               // Bottom panel. It scrolls and stops short of the top bar: with
-              // an open detail step it can grow past the screen, and the
-              // Scaffold has already shrunk the stack for the keyboard.
+              // an open detail step it can grow past the screen. The Scaffold
+              // has already shrunk the stack for the keyboard, so the cap has
+              // to come down by that same inset — otherwise a focused field
+              // pushes the sheet off the top of the Stack and clips it.
               Positioned(
                 left: 0,
                 right: 0,
                 bottom: 0,
                 child: ConstrainedBox(
                   constraints: BoxConstraints(
-                    maxHeight: MediaQuery.of(context).size.height -
-                        MediaQuery.of(context).padding.top -
-                        76,
+                    maxHeight: (MediaQuery.of(context).size.height -
+                            MediaQuery.of(context).padding.top -
+                            MediaQuery.of(context).viewInsets.bottom -
+                            76)
+                        .clamp(0, double.infinity),
                   ),
                   child: SingleChildScrollView(
                     child: _buildSheet(context, requesterState),
@@ -618,7 +622,8 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (proposed != null) _buildDriverIdentity(context, proposed),
+              if (proposed != null)
+                _buildDriverIdentity(context, l10n, proposed),
               if (proposed != null) const SizedBox(height: 14),
               Row(
                 children: [
@@ -717,7 +722,7 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _buildDriverIdentity(context, provider),
+          _buildDriverIdentity(context, l10n, provider),
           if (eta != null || distance != null) ...[
             const SizedBox(height: 12),
             Row(
@@ -762,8 +767,8 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
 
   /// Avatar, name, truck and rating — shared by the offer and the live trip so
   /// the driver never changes shape between the two.
-  Widget _buildDriverIdentity(
-      BuildContext context, ServiceProviderModel provider) {
+  Widget _buildDriverIdentity(BuildContext context, AppLocalizations l10n,
+      ServiceProviderModel provider) {
     final textTheme = Theme.of(context).textTheme;
     final colorScheme = Theme.of(context).colorScheme;
     return Row(
@@ -796,7 +801,7 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
               ),
               const SizedBox(height: 2),
               Text(
-                '${provider.vehicleType.displayName} · ${provider.vehiclePlate}',
+                '${provider.vehicleType.labelFor(l10n)} · ${provider.vehiclePlate}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: textTheme.bodySmall,
@@ -809,7 +814,7 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
           decoration: BoxDecoration(
             color: colorScheme.surface,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(100),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -899,7 +904,7 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
         children: [
           if (request.photoUrl != null) ...[
             ClipRRect(
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(12),
               child: Image.network(
                 '${ApiConstants.serverRoot}${request.photoUrl}',
                 width: 44,
@@ -1376,11 +1381,11 @@ String requesterErrorText(AppLocalizations l10n, String? code) {
 Color _toneFor(BuildContext context, Color light, Color dark) =>
     Theme.of(context).brightness == Brightness.dark ? dark : light;
 
-/// Chevron that points the way the language reads.
-IconData _forwardChevron(BuildContext context) =>
-    Directionality.of(context) == TextDirection.rtl
-        ? Icons.chevron_left
-        : Icons.chevron_right;
+/// Chevron that points the way the language reads. The material chevrons carry
+/// `matchTextDirection`, so the framework already mirrors this one under RTL —
+/// swapping it for `chevron_left` as well would mirror it twice and point it
+/// back the way the customer came from.
+const IconData _forwardChevron = Icons.chevron_right;
 
 // ==================== STATUS HERO ====================
 
@@ -1798,7 +1803,7 @@ class _TripRailState extends State<_TripRail>
           child: Padding(
             padding: EdgeInsetsDirectional.only(end: index == 3 ? 0 : 6),
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(4),
+              borderRadius: BorderRadius.circular(3),
               child: SizedBox(
                 height: 6,
                 child: Stack(
@@ -1893,7 +1898,7 @@ class _OfferFact extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
         color: colorScheme.surface,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1947,7 +1952,7 @@ class _MetaPill extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(100),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -1993,15 +1998,15 @@ class _ContactAction extends StatelessWidget {
         children: [
           Material(
             color: colorScheme.surface,
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(12),
             child: InkWell(
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(12),
               onTap: onPressed,
               child: Container(
                 height: 62,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(12),
                   border: Border.all(color: color.withValues(alpha: 0.35)),
                 ),
                 child: Column(
@@ -2053,7 +2058,7 @@ class _UnreadBadge extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 5),
       decoration: BoxDecoration(
         color: colorScheme.error,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(100),
         border: Border.all(color: colorScheme.surface, width: 1.5),
       ),
       alignment: Alignment.center,
@@ -2258,7 +2263,12 @@ class _WhileYouWaitCardState extends State<_WhileYouWaitCard> {
       case _DetailStep.photo:
         return widget.request.photoUrl != null;
       case _DetailStep.dropoff:
-        return widget.request.dropoffLocation != null;
+        // The point on screen is the one the picker handed back, which is not
+        // the one the driver has until it survives a round trip — a request
+        // that already carries a different drop-off is not this one saved.
+        final sent = widget.request.dropoffLocation;
+        final picked = _dropoff;
+        return sent != null && picked != null && _sameSpot(picked, sent);
     }
   }
 
@@ -2276,9 +2286,19 @@ class _WhileYouWaitCardState extends State<_WhileYouWaitCard> {
       case _DetailStep.photo:
         return _photoBytes != null;
       case _DetailStep.dropoff:
-        return _dropoff != null && widget.request.dropoffLocation == null;
+        final picked = _dropoff;
+        if (picked == null) return false;
+        final sent = widget.request.dropoffLocation;
+        return sent == null || !_sameSpot(picked, sent);
     }
   }
+
+  /// Two points are the same drop-off when they sit on the same spot, roughly
+  /// a metre apart. Compared by coordinate rather than identity: the saved copy
+  /// is re-parsed off the server and is never the object the picker returned.
+  bool _sameSpot(LocationModel a, LocationModel b) =>
+      (a.latitude - b.latitude).abs() < 0.00001 &&
+      (a.longitude - b.longitude).abs() < 0.00001;
 
   String _title(AppLocalizations l10n, _DetailStep step) {
     switch (step) {
@@ -2478,7 +2498,7 @@ class _WhileYouWaitCardState extends State<_WhileYouWaitCard> {
                     color: _toneFor(
                             context, AppColors.success, AppColors.darkSuccess)
                         .withValues(alpha: 0.14),
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(100),
                   ),
                   child: Text(
                     '$answered/${steps.length}',
@@ -2581,9 +2601,7 @@ class _WhileYouWaitCardState extends State<_WhileYouWaitCard> {
                             size: 20, color: AppColors.accent)
                       else
                         Icon(
-                          isOpen
-                              ? Icons.expand_less
-                              : _forwardChevron(context),
+                          isOpen ? Icons.expand_less : _forwardChevron,
                           size: 20,
                           color: colorScheme.onSurfaceVariant,
                         ),
@@ -2613,7 +2631,7 @@ class _WhileYouWaitCardState extends State<_WhileYouWaitCard> {
       height: 36,
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Icon(
         _icon(step),
@@ -2627,14 +2645,14 @@ class _WhileYouWaitCardState extends State<_WhileYouWaitCard> {
     final bytes = _photoBytes;
     if (bytes != null) {
       return ClipRRect(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(12),
         child: Image.memory(bytes, width: size, height: size, fit: BoxFit.cover),
       );
     }
     final url = widget.request.photoUrl;
     if (url == null) return null;
     return ClipRRect(
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(12),
       child: Image.network(
         '${ApiConstants.serverRoot}$url',
         width: size,
@@ -2969,7 +2987,7 @@ class _Chip extends StatelessWidget {
           color: isSelected
               ? color.withValues(alpha: 0.14)
               : colorScheme.surfaceContainerHighest.withValues(alpha: 0.7),
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(100),
           border: Border.all(
             color: isSelected ? color : colorScheme.outline,
             width: isSelected ? 2 : 1,

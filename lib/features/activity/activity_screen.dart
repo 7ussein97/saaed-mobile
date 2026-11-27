@@ -8,7 +8,6 @@ import 'package:provider/provider.dart';
 import '../../core/constants/api_constants.dart';
 import '../../core/l10n/app_localizations.dart';
 import '../../core/services/services.dart';
-import '../../core/theme/app_colors.dart';
 import '../../data/models/models.dart';
 import '../../shared/providers/providers.dart';
 import '../../shared/widgets/status_indicator.dart';
@@ -250,11 +249,11 @@ class _ActivityCard extends StatelessWidget {
                 width: 44,
                 height: 44,
                 decoration: BoxDecoration(
-                  color: AppColors.accent.withValues(alpha: 0.14),
+                  color: colorScheme.primary.withValues(alpha: 0.14),
                   shape: BoxShape.circle,
                 ),
                 child: Icon(service?.icon ?? Icons.local_shipping,
-                    color: AppColors.accent, size: 22),
+                    color: colorScheme.primary, size: 22),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -262,7 +261,7 @@ class _ActivityCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      service?.label ?? l10n.service,
+                      service?.labelFor(l10n) ?? l10n.service,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.titleMedium
@@ -388,34 +387,10 @@ class _StatusChip extends StatelessWidget {
   final bool isProvider;
   const _StatusChip({required this.status, this.isProvider = false});
 
-  /// Status colours stay brand constants, but the dark palette's own variants
-  /// (and the scheme's secondary/tertiary) are used where the light tone would
-  /// disappear against a dark card.
-  Color _color(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    switch (status) {
-      case RequestStatus.scheduled:
-        return colorScheme.secondary;
-      case RequestStatus.completed:
-        return isDark ? AppColors.darkSuccess : AppColors.success;
-      case RequestStatus.cancelled:
-        return colorScheme.error;
-      case RequestStatus.searching:
-      case RequestStatus.pending:
-        return colorScheme.tertiary;
-      case RequestStatus.awaitingCustomer:
-      case RequestStatus.accepted:
-      case RequestStatus.arrived:
-      case RequestStatus.inProgress:
-        return AppColors.accent;
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final color = _color(context);
+    final color = statusTone(context, status);
     // The four trip states are wordier than the old one-word statuses, so the
     // chip is capped and ellipsized instead of pushing the service name out of
     // the row.

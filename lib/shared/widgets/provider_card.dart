@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import '../../core/l10n/app_localizations.dart';
-import '../../core/theme/app_colors.dart';
 import '../../core/utils/text_utils.dart';
 import '../../data/models/models.dart';
 
@@ -39,16 +38,17 @@ class ProviderCard extends StatelessWidget {
 
   Widget _buildCompactCard(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final colorScheme = Theme.of(context).colorScheme;
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
+        color: colorScheme.surface,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Theme.of(context).colorScheme.outline),
+        border: Border.all(color: colorScheme.outline),
       ),
       child: Row(
         children: [
-          _buildAvatar(),
+          _buildAvatar(context),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -68,8 +68,8 @@ class ProviderCard extends StatelessWidget {
                     ),
                     if (provider.isVerified) ...[
                       const SizedBox(width: 4),
-                      const Icon(Icons.verified,
-                          size: 16, color: AppColors.info),
+                      Icon(Icons.verified,
+                          size: 16, color: colorScheme.tertiary),
                     ],
                   ],
                 ),
@@ -82,15 +82,13 @@ class ProviderCard extends StatelessWidget {
                     ),
                     const SizedBox(width: 4),
                     Text(
-                      provider.vehicleType.displayName,
+                      provider.vehicleType.labelFor(l10n),
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                     if (distanceKm != null) ...[
                       const SizedBox(width: 8),
                       Icon(Icons.location_on,
-                          size: 14,
-                          color:
-                              Theme.of(context).colorScheme.onSurfaceVariant),
+                          size: 14, color: colorScheme.onSurfaceVariant),
                       Text(
                         ' ${distanceKm!.toStringAsFixed(1)} ${l10n.km}',
                         style: Theme.of(context).textTheme.bodySmall,
@@ -105,15 +103,15 @@ class ProviderCard extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               decoration: BoxDecoration(
-                color: AppColors.accent.withValues(alpha: 0.1),
+                color: colorScheme.primary.withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Text(
                 '${etaMinutes!.ceil()} ${l10n.minutesShort}',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
-                  color: AppColors.accent,
+                  color: colorScheme.primary,
                 ),
               ),
             ),
@@ -124,12 +122,13 @@ class ProviderCard extends StatelessWidget {
 
   Widget _buildFullCard(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final colorScheme = Theme.of(context).colorScheme;
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
+        color: colorScheme.surface,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Theme.of(context).colorScheme.outline),
+        border: Border.all(color: colorScheme.outline),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.05),
@@ -143,7 +142,7 @@ class ProviderCard extends StatelessWidget {
           // Header
           Row(
             children: [
-              _buildAvatar(size: 56),
+              _buildAvatar(context, size: 56),
               const SizedBox(width: 16),
               Expanded(
                 child: Column(
@@ -166,8 +165,8 @@ class ProviderCard extends StatelessWidget {
                           const SizedBox(width: 6),
                           Tooltip(
                             message: l10n.verified,
-                            child: const Icon(Icons.verified,
-                                size: 18, color: AppColors.info),
+                            child: Icon(Icons.verified,
+                                size: 18, color: colorScheme.tertiary),
                           ),
                         ],
                       ],
@@ -199,7 +198,7 @@ class ProviderCard extends StatelessWidget {
                     Text(
                       '${etaMinutes!.ceil()}',
                       style: Theme.of(context).textTheme.displaySmall?.copyWith(
-                        color: AppColors.accent,
+                        color: colorScheme.primary,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -207,7 +206,7 @@ class ProviderCard extends StatelessWidget {
                       l10n.minutesShort,
                       style: TextStyle(
                         fontSize: 12,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        color: colorScheme.onSurfaceVariant,
                       ),
                     ),
                   ],
@@ -224,7 +223,7 @@ class ProviderCard extends StatelessWidget {
             children: [
               _InfoChip(
                 icon: Icons.local_shipping,
-                label: provider.vehicleType.displayName,
+                label: provider.vehicleType.labelFor(l10n),
               ),
               const SizedBox(width: 12),
               _InfoChip(
@@ -270,12 +269,13 @@ class ProviderCard extends StatelessWidget {
     );
   }
 
-  Widget _buildAvatar({double size = 48}) {
+  Widget _buildAvatar(BuildContext context, {double size = 48}) {
+    final colorScheme = Theme.of(context).colorScheme;
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: AppColors.primaryLight,
+        color: colorScheme.primary,
         shape: BoxShape.circle,
       ),
       child: Center(
@@ -284,7 +284,7 @@ class ProviderCard extends StatelessWidget {
           style: TextStyle(
             fontSize: size * 0.35,
             fontWeight: FontWeight.w600,
-            color: Colors.white,
+            color: colorScheme.onPrimary,
           ),
         ),
       ),

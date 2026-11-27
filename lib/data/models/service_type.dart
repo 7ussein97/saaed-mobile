@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../core/l10n/app_localizations.dart';
+
 /// The kind of roadside assistance offered by a provider / requested by a
 /// customer. Kept deliberately small and obvious so anyone can pick the right
 /// one at a glance (Stitch "Select Service" / "Offered Services").
@@ -20,19 +22,6 @@ enum ServiceType {
         return 'Fuel';
       case ServiceType.jumpStart:
         return 'JumpStart';
-    }
-  }
-
-  String get label {
-    switch (this) {
-      case ServiceType.towing:
-        return 'Towing';
-      case ServiceType.flatTire:
-        return 'Flat Tire';
-      case ServiceType.fuel:
-        return 'Fuel';
-      case ServiceType.jumpStart:
-        return 'Jump Start';
     }
   }
 
@@ -85,5 +74,23 @@ enum ServiceType {
         .map((s) => ServiceType.fromApi(s))
         .whereType<ServiceType>()
         .toSet();
+  }
+}
+
+/// The name a customer reads, in their own language. [ServiceType.apiValue] is
+/// a wire value and must never be shown — Arabic is a first-class language
+/// here, so every service name goes through [AppLocalizations].
+extension ServiceTypeL10n on ServiceType {
+  String labelFor(AppLocalizations l10n) {
+    switch (this) {
+      case ServiceType.towing:
+        return l10n.serviceTowing;
+      case ServiceType.flatTire:
+        return l10n.serviceFlatTire;
+      case ServiceType.fuel:
+        return l10n.serviceFuel;
+      case ServiceType.jumpStart:
+        return l10n.serviceJumpStart;
+    }
   }
 }

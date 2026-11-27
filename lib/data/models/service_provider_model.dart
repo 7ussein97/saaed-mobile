@@ -1,3 +1,4 @@
+import '../../core/l10n/app_localizations.dart';
 import 'location_model.dart';
 import 'service_type.dart';
 
@@ -7,19 +8,6 @@ enum VehicleType {
   towTruck,
   crane,
   recovery;
-
-  String get displayName {
-    switch (this) {
-      case VehicleType.flatbed:
-        return 'Flatbed';
-      case VehicleType.towTruck:
-        return 'Tow Truck';
-      case VehicleType.crane:
-        return 'Crane';
-      case VehicleType.recovery:
-        return 'Recovery';
-    }
-  }
 
   String get icon {
     switch (this) {
@@ -31,6 +19,23 @@ enum VehicleType {
         return '🏗️';
       case VehicleType.recovery:
         return '🔧';
+    }
+  }
+}
+
+/// The truck description a customer reads on the tracking screen and on
+/// provider cards, in their own language.
+extension VehicleTypeL10n on VehicleType {
+  String labelFor(AppLocalizations l10n) {
+    switch (this) {
+      case VehicleType.flatbed:
+        return l10n.flatbed;
+      case VehicleType.towTruck:
+        return l10n.towTruck;
+      case VehicleType.crane:
+        return l10n.crane;
+      case VehicleType.recovery:
+        return l10n.recovery;
     }
   }
 }

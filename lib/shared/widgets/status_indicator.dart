@@ -68,6 +68,41 @@ String customerStatusHeadline(AppLocalizations l10n, RequestStatus status) =>
         ? l10n.providerWantsToHelp
         : localizedStatusLabel(l10n, status);
 
+/// The amber a warning carries. [AppColors.warning] is a light-palette tone
+/// that only reaches 3.9:1 on a dark card, so the dark palette's own amber
+/// stands in wherever the warning carries text.
+Color warningTone(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark
+        ? AppColors.darkWarning
+        : AppColors.warning;
+
+/// The colour a status carries, in a tone that holds up on both themes.
+///
+/// Status hues stay brand constants, but the dark palette's own variants — and
+/// the scheme's primary / secondary / tertiary — are used wherever the light
+/// tone would sink into a dark surface at barely 2.5:1.
+Color statusTone(BuildContext context, RequestStatus status) {
+  final theme = Theme.of(context);
+  final isDark = theme.brightness == Brightness.dark;
+  switch (status) {
+    case RequestStatus.scheduled:
+      return theme.colorScheme.secondary;
+    case RequestStatus.searching:
+    case RequestStatus.pending:
+      return theme.colorScheme.tertiary;
+    case RequestStatus.awaitingCustomer:
+    case RequestStatus.accepted:
+      return theme.colorScheme.primary;
+    case RequestStatus.arrived:
+    case RequestStatus.completed:
+      return isDark ? AppColors.darkSuccess : AppColors.success;
+    case RequestStatus.inProgress:
+      return warningTone(context);
+    case RequestStatus.cancelled:
+      return theme.colorScheme.error;
+  }
+}
+
 /// Marks a job the customer does not pay for: the insurer or auto club named
 /// on the request is invoiced instead, through a relationship that already
 /// exists between them and the operator.
@@ -180,10 +215,11 @@ class StatusIndicator extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final tone = statusTone(context, status);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
       decoration: BoxDecoration(
-        color: _getBackgroundColor(),
+        color: tone.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(16),
       ),
       child: Row(
@@ -201,7 +237,7 @@ class StatusIndicator extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w600,
-                    color: _getTextColor(),
+                    color: tone,
                   ),
                 ),
                 if (showEta && etaMinutes != null && status.isActive) ...[
@@ -210,7 +246,7 @@ class StatusIndicator extends StatelessWidget {
                     '${l10n.arrivingInMinutes} ~${etaMinutes!.ceil()} ${l10n.minutesShort}',
                     style: TextStyle(
                       fontSize: 14,
-                      color: _getTextColor().withValues(alpha: 0.8),
+                      color: tone.withValues(alpha: 0.8),
                     ),
                   ),
                 ],
@@ -223,72 +259,30 @@ class StatusIndicator extends StatelessWidget {
               height: 24,
               child: CircularProgressIndicator(
                 strokeWidth: 2,
-                color: _getTextColor(),
+                color: tone,
               ),
             ),
           if (status == RequestStatus.scheduled)
             Icon(
               Icons.calendar_month,
-              color: _getTextColor(),
+              color: tone,
               size: 26,
             ),
           if (status == RequestStatus.awaitingCustomer)
             Icon(
               Icons.handshake,
-              color: _getTextColor(),
+              color: tone,
               size: 26,
             ),
           if (status == RequestStatus.arrived)
             Icon(
               Icons.check_circle,
-              color: _getTextColor(),
+              color: tone,
               size: 28,
             ),
         ],
       ),
     );
-  }
-
-  Color _getBackgroundColor() {
-    switch (status) {
-      case RequestStatus.scheduled:
-        return AppColors.navy.withValues(alpha: 0.1);
-      case RequestStatus.searching:
-      case RequestStatus.pending:
-        return AppColors.info.withValues(alpha: 0.1);
-      case RequestStatus.awaitingCustomer:
-      case RequestStatus.accepted:
-        return AppColors.accent.withValues(alpha: 0.1);
-      case RequestStatus.arrived:
-        return AppColors.success.withValues(alpha: 0.1);
-      case RequestStatus.inProgress:
-        return AppColors.warning.withValues(alpha: 0.1);
-      case RequestStatus.completed:
-        return AppColors.success.withValues(alpha: 0.1);
-      case RequestStatus.cancelled:
-        return AppColors.error.withValues(alpha: 0.1);
-    }
-  }
-
-  Color _getTextColor() {
-    switch (status) {
-      case RequestStatus.scheduled:
-        return AppColors.navy;
-      case RequestStatus.searching:
-      case RequestStatus.pending:
-        return AppColors.info;
-      case RequestStatus.awaitingCustomer:
-      case RequestStatus.accepted:
-        return AppColors.accent;
-      case RequestStatus.arrived:
-        return AppColors.success;
-      case RequestStatus.inProgress:
-        return AppColors.warning;
-      case RequestStatus.completed:
-        return AppColors.success;
-      case RequestStatus.cancelled:
-        return AppColors.error;
-    }
   }
 }
 
@@ -347,29 +341,9 @@ class _StatusDotState extends State<_StatusDot>
     super.dispose();
   }
 
-  Color get _dotColor {
-    switch (widget.status) {
-      case RequestStatus.scheduled:
-        return AppColors.navy;
-      case RequestStatus.searching:
-      case RequestStatus.pending:
-        return AppColors.info;
-      case RequestStatus.awaitingCustomer:
-      case RequestStatus.accepted:
-        return AppColors.accent;
-      case RequestStatus.arrived:
-        return AppColors.success;
-      case RequestStatus.inProgress:
-        return AppColors.warning;
-      case RequestStatus.completed:
-        return AppColors.success;
-      case RequestStatus.cancelled:
-        return AppColors.error;
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
+    final tone = statusTone(context, widget.status);
     return AnimatedBuilder(
       animation: _animation,
       builder: (context, child) {
@@ -379,11 +353,11 @@ class _StatusDotState extends State<_StatusDot>
             width: 12,
             height: 12,
             decoration: BoxDecoration(
-              color: _dotColor,
+              color: tone,
               shape: BoxShape.circle,
               boxShadow: [
                 BoxShadow(
-                  color: _dotColor.withValues(alpha: 0.5),
+                  color: tone.withValues(alpha: 0.5),
                   blurRadius: 8,
                   spreadRadius: 2,
                 ),
@@ -411,6 +385,12 @@ class AvailabilityToggle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    // Offline is drawn from the scheme so the disc stays a neutral against
+    // either surface instead of a light-palette brown on a dark card.
+    final discColor =
+        isAvailable ? AppColors.success : colorScheme.onSurfaceVariant;
+    final onDisc = isAvailable ? Colors.white : colorScheme.surface;
     return GestureDetector(
       onTap: isLoading ? null : () => onChanged?.call(!isAvailable),
       child: AnimatedContainer(
@@ -419,12 +399,10 @@ class AvailabilityToggle extends StatelessWidget {
         decoration: BoxDecoration(
           color: isAvailable
               ? AppColors.success.withValues(alpha: 0.1)
-              : Theme.of(context).colorScheme.surfaceContainerHighest,
+              : colorScheme.surfaceContainerHighest,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
-            color: isAvailable
-                ? AppColors.success
-                : Theme.of(context).colorScheme.outline,
+            color: isAvailable ? AppColors.success : colorScheme.outline,
             width: 2,
           ),
         ),
@@ -435,23 +413,23 @@ class AvailabilityToggle extends StatelessWidget {
               width: 60,
               height: 60,
               decoration: BoxDecoration(
-                color: isAvailable ? AppColors.success : AppColors.textTertiary,
+                color: discColor,
                 shape: BoxShape.circle,
               ),
               child: isLoading
-                  ? const Center(
+                  ? Center(
                       child: SizedBox(
                         width: 24,
                         height: 24,
                         child: CircularProgressIndicator(
-                          color: Colors.white,
+                          color: onDisc,
                           strokeWidth: 2,
                         ),
                       ),
                     )
                   : Icon(
                       isAvailable ? Icons.check : Icons.close,
-                      color: Colors.white,
+                      color: onDisc,
                       size: 32,
                     ),
             ),

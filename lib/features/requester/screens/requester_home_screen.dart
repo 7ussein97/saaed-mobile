@@ -425,7 +425,7 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
                   leading: Icon(
                     Icons.verified_user,
                     color: covers
-                        ? AppColors.primary
+                        ? Theme.of(sheetContext).colorScheme.primary
                         : Theme.of(sheetContext).colorScheme.onSurfaceVariant,
                   ),
                   title: Text(
@@ -827,8 +827,8 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
             ListTile(
               contentPadding:
                   const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
-              leading:
-                  const Icon(Icons.directions_car, color: AppColors.primary),
+              leading: Icon(Icons.directions_car,
+                  color: Theme.of(sheetContext).colorScheme.primary),
               title: Text(l10n.myVehicles),
               trailing: const Icon(Icons.chevron_right, size: 20),
               onTap: () {
@@ -839,8 +839,8 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
             ListTile(
               contentPadding:
                   const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
-              leading:
-                  const Icon(Icons.verified_user, color: AppColors.primary),
+              leading: Icon(Icons.verified_user,
+                  color: Theme.of(sheetContext).colorScheme.primary),
               title: Text(l10n.myInsurance),
               subtitle: Text(
                 l10n.youPayNothing,
@@ -857,8 +857,8 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
             ListTile(
               contentPadding:
                   const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
-              leading:
-                  const Icon(Icons.local_shipping, color: AppColors.primary),
+              leading: Icon(Icons.local_shipping,
+                  color: Theme.of(sheetContext).colorScheme.primary),
               title: Text(
                 auth.hasProviderProfile
                     ? l10n.imAProvider
@@ -971,6 +971,7 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
 
   Widget _buildTopBar(BuildContext context, AppState appState) {
     final l10n = AppLocalizations.of(context);
+    final colorScheme = Theme.of(context).colorScheme;
     final canPop = Navigator.of(context).canPop();
     return Row(
       children: [
@@ -996,7 +997,7 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
               decoration: BoxDecoration(
-                color: AppColors.primary,
+                color: colorScheme.primary,
                 borderRadius: BorderRadius.circular(100),
                 boxShadow: const [
                   BoxShadow(
@@ -1014,8 +1015,8 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
                       l10n.appName,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
+                      style: TextStyle(
+                        color: colorScheme.onPrimary,
                         fontSize: 15,
                         fontWeight: FontWeight.w800,
                         letterSpacing: 0.3,
@@ -1030,8 +1031,8 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
                     Container(
                       width: 8,
                       height: 8,
-                      decoration: const BoxDecoration(
-                        color: AppColors.accent,
+                      decoration: BoxDecoration(
+                        color: colorScheme.onPrimary,
                         shape: BoxShape.circle,
                       ),
                     ),
@@ -1131,10 +1132,12 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
     // the live one, and it is labelled rather than presented as current.
     final subtitle =
         _activeFromCache ? '$tripState · ${l10n.noConnection}' : tripState;
-    final onColor = secondary ? colorScheme.onSurface : Colors.white;
-    final accentColor = secondary ? AppColors.primary : Colors.white;
+    final onColor = secondary ? colorScheme.onSurface : colorScheme.onPrimary;
+    final accentColor =
+        secondary ? colorScheme.primary : colorScheme.onPrimary;
     return Material(
-      color: secondary ? colorScheme.surfaceContainerHighest : AppColors.primary,
+      color:
+          secondary ? colorScheme.surfaceContainerHighest : colorScheme.primary,
       borderRadius: BorderRadius.circular(16),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -1396,7 +1399,7 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
     final colorScheme = Theme.of(context).colorScheme;
     return Material(
       color: selected
-          ? AppColors.accent.withValues(alpha: 0.12)
+          ? colorScheme.primary.withValues(alpha: 0.12)
           : colorScheme.surface,
       borderRadius: BorderRadius.circular(16),
       clipBehavior: Clip.antiAlias,
@@ -1407,7 +1410,7 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
-              color: selected ? AppColors.accent : colorScheme.outline,
+              color: selected ? colorScheme.primary : colorScheme.outline,
               width: selected ? 2 : 1,
             ),
           ),
@@ -1416,8 +1419,9 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
               Icon(
                 icon,
                 size: 20,
-                color:
-                    selected ? AppColors.accent : colorScheme.onSurfaceVariant,
+                color: selected
+                    ? colorScheme.primary
+                    : colorScheme.onSurfaceVariant,
               ),
               const SizedBox(width: 8),
               Expanded(
@@ -1552,7 +1556,8 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
                             width: 38,
                             height: 38,
                             decoration: BoxDecoration(
-                              color: AppColors.accent.withValues(alpha: 0.16),
+                              color:
+                                  colorScheme.primary.withValues(alpha: 0.16),
                               shape: BoxShape.circle,
                             ),
                             child: Icon(
@@ -1560,7 +1565,7 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
                                   ? Icons.location_on
                                   : Icons.my_location,
                               size: 20,
-                              color: AppColors.accent,
+                              color: colorScheme.primary,
                             ),
                           ),
                           const SizedBox(width: 12),
@@ -1589,8 +1594,8 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
                             ),
                           ),
                           IconButton(
-                            icon: const Icon(Icons.refresh,
-                                color: AppColors.accent, size: 20),
+                            icon: Icon(Icons.refresh,
+                                color: colorScheme.primary, size: 20),
                             tooltip: l10n.useMyCurrentLocation,
                             onPressed: () {
                               setState(() => _pickupOverride = null);
@@ -1614,7 +1619,7 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
                           icon: const Icon(Icons.edit_location_alt, size: 18),
                           label: Text(l10n.adjustPin),
                           style: TextButton.styleFrom(
-                            foregroundColor: AppColors.primary,
+                            foregroundColor: colorScheme.primary,
                             padding: const EdgeInsets.symmetric(horizontal: 8),
                             visualDensity: VisualDensity.compact,
                           ),

@@ -1,3 +1,4 @@
+import '../../core/l10n/app_localizations.dart';
 import 'location_model.dart';
 import 'service_provider_model.dart';
 import 'service_type.dart';
@@ -13,29 +14,6 @@ enum RequestStatus {
   inProgress,        // Service in progress
   completed,         // Job completed
   cancelled;         // Request cancelled
-
-  String get displayName {
-    switch (this) {
-      case RequestStatus.scheduled:
-        return 'Scheduled';
-      case RequestStatus.searching:
-        return 'Searching...';
-      case RequestStatus.pending:
-        return 'Waiting for Response';
-      case RequestStatus.awaitingCustomer:
-        return 'Provider found — confirm?';
-      case RequestStatus.accepted:
-        return 'Help is on the way!';
-      case RequestStatus.arrived:
-        return 'Provider Arrived';
-      case RequestStatus.inProgress:
-        return 'Service in Progress';
-      case RequestStatus.completed:
-        return 'Completed';
-      case RequestStatus.cancelled:
-        return 'Cancelled';
-    }
-  }
 
   /// API string used by the backend `Status` column.
   String get apiValue {
@@ -62,6 +40,33 @@ enum RequestStatus {
   }
 
   bool get isActive => this == accepted || this == arrived || this == inProgress;
+}
+
+/// The live status badge both apps show, in the reader's own language.
+/// [RequestStatus.apiValue] is the wire value and must never be shown.
+extension RequestStatusL10n on RequestStatus {
+  String labelFor(AppLocalizations l10n) {
+    switch (this) {
+      case RequestStatus.scheduled:
+        return l10n.statusScheduled;
+      case RequestStatus.searching:
+        return l10n.searching;
+      case RequestStatus.pending:
+        return l10n.waitingForResponse;
+      case RequestStatus.awaitingCustomer:
+        return l10n.providerFoundConfirm;
+      case RequestStatus.accepted:
+        return l10n.helpIsOnTheWay;
+      case RequestStatus.arrived:
+        return l10n.providerArrived;
+      case RequestStatus.inProgress:
+        return l10n.statusInProgress;
+      case RequestStatus.completed:
+        return l10n.completed;
+      case RequestStatus.cancelled:
+        return l10n.cancelled;
+    }
+  }
 }
 
 /// Represents a towing service request.

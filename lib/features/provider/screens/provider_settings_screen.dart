@@ -272,7 +272,7 @@ class _ProviderSettingsScreenState extends State<ProviderSettingsScreen> {
                 children: VehicleType.values.map((t) {
                   final selected = _vehicleType == t;
                   return ChoiceChip(
-                    label: Text('${t.icon} ${t.displayName}'),
+                    label: Text('${t.icon} ${t.labelFor(l10n)}'),
                     selected: selected,
                     onSelected: (_) => setState(() => _vehicleType = t),
                   );

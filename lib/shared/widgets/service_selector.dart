@@ -19,6 +19,8 @@ class ServiceSelector extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final colorScheme = Theme.of(context).colorScheme;
     return SizedBox(
       height: 104,
       child: ListView.separated(
@@ -37,13 +39,13 @@ class ServiceSelector extends StatelessWidget {
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
                 color: isSelected
-                    ? Theme.of(context).colorScheme.surfaceContainerHighest
-                    : Theme.of(context).colorScheme.surface,
+                    ? colorScheme.surfaceContainerHighest
+                    : colorScheme.surface,
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(
                   color: isSelected
-                      ? AppColors.primaryContainer
-                      : Theme.of(context).colorScheme.outline,
+                      ? colorScheme.primary
+                      : colorScheme.outline,
                   width: isSelected ? 2 : 1,
                 ),
               ),
@@ -55,23 +57,21 @@ class ServiceSelector extends StatelessWidget {
                     height: 44,
                     decoration: BoxDecoration(
                       color: isSelected
-                          ? AppColors.primaryContainer
-                          : Theme.of(context)
-                              .colorScheme
-                              .surfaceContainerHighest,
+                          ? colorScheme.primary
+                          : colorScheme.surfaceContainerHighest,
                       shape: BoxShape.circle,
                     ),
                     child: Icon(
                       type.icon,
                       color: isSelected
-                          ? Colors.white
-                          : Theme.of(context).colorScheme.onSurfaceVariant,
+                          ? colorScheme.onPrimary
+                          : colorScheme.onSurfaceVariant,
                       size: 24,
                     ),
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    type.label,
+                    type.labelFor(l10n),
                     textAlign: TextAlign.center,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -79,8 +79,8 @@ class ServiceSelector extends StatelessWidget {
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                       color: isSelected
-                          ? Theme.of(context).colorScheme.onSurface
-                          : Theme.of(context).colorScheme.onSurfaceVariant,
+                          ? colorScheme.onSurface
+                          : colorScheme.onSurfaceVariant,
                     ),
                   ),
                 ],
@@ -113,12 +113,13 @@ class OfferedServicesChecklist extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     return Column(
       children: ServiceType.values
           .map((type) => _ChecklistRow(
                 checked: selected.contains(type),
                 icon: type.icon,
-                label: type.label,
+                label: type.labelFor(l10n),
                 onTap: () => _toggle(type),
               ))
           .toList(),
@@ -223,6 +224,7 @@ class _ChecklistRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: GestureDetector(
@@ -230,12 +232,10 @@ class _ChecklistRow extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.surface,
+            color: colorScheme.surface,
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
-              color: checked
-                  ? AppColors.primaryContainer
-                  : Theme.of(context).colorScheme.outline,
+              color: checked ? colorScheme.primary : colorScheme.outline,
               width: checked ? 2 : 1,
             ),
           ),
@@ -243,8 +243,7 @@ class _ChecklistRow extends StatelessWidget {
             children: [
               _CheckBox(checked: checked),
               const SizedBox(width: 16),
-              Icon(icon,
-                  color: Theme.of(context).colorScheme.onSurface, size: 22),
+              Icon(icon, color: colorScheme.onSurface, size: 22),
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
@@ -252,7 +251,7 @@ class _ChecklistRow extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w600,
-                    color: Theme.of(context).colorScheme.onSurface,
+                    color: colorScheme.onSurface,
                   ),
                 ),
               ),
@@ -270,21 +269,20 @@ class _CheckBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     return Container(
       width: 24,
       height: 24,
       decoration: BoxDecoration(
-        color: checked ? AppColors.primary : Colors.transparent,
+        color: checked ? colorScheme.primary : Colors.transparent,
         borderRadius: BorderRadius.circular(6),
         border: Border.all(
-          color: checked
-              ? AppColors.primary
-              : Theme.of(context).colorScheme.onSurfaceVariant,
+          color: checked ? colorScheme.primary : colorScheme.onSurfaceVariant,
           width: 2,
         ),
       ),
       child: checked
-          ? const Icon(Icons.check, color: Colors.white, size: 16)
+          ? Icon(Icons.check, color: colorScheme.onPrimary, size: 16)
           : null,
     );
   }

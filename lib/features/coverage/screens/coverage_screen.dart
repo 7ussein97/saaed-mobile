@@ -295,9 +295,9 @@ class _CoverageScreenState extends State<CoverageScreen> {
   }
 }
 
-/// Name of a covered service in the reader's own language — [ServiceType.label]
-/// is the English wire label, which would leave these four words untranslated
-/// inside an otherwise Arabic card.
+/// Name of a covered service in the reader's own language — [ServiceType]
+/// carries only the wire value, which would leave these four words
+/// untranslated inside an otherwise Arabic card.
 String _serviceLabel(AppLocalizations l10n, ServiceType type) {
   switch (type) {
     case ServiceType.towing:

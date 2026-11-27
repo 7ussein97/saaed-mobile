@@ -323,11 +323,12 @@ class _ProviderHomeScreenState extends State<ProviderHomeScreen> {
   Widget _buildActiveJobCard(BuildContext context, ProviderState state) {
     final job = state.activeJob!;
     final l10n = AppLocalizations.of(context);
+    final colorScheme = Theme.of(context).colorScheme;
     final statusLabel = job.status == RequestStatus.awaitingCustomer
         ? l10n.waitingForCustomerConfirm
         : localizedStatusLabel(l10n, job.status, forProvider: true);
     return Material(
-      color: AppColors.primary,
+      color: colorScheme.primary,
       borderRadius: BorderRadius.circular(16),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -340,11 +341,11 @@ class _ProviderHomeScreenState extends State<ProviderHomeScreen> {
                 width: 48,
                 height: 48,
                 decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.2),
+                  color: colorScheme.onPrimary.withValues(alpha: 0.2),
                   shape: BoxShape.circle,
                 ),
                 child: Icon(job.serviceType?.icon ?? Icons.local_shipping,
-                    color: Colors.white),
+                    color: colorScheme.onPrimary),
               ),
               const SizedBox(width: 16),
               Expanded(
@@ -359,7 +360,7 @@ class _ProviderHomeScreenState extends State<ProviderHomeScreen> {
                           .textTheme
                           .titleMedium
                           ?.copyWith(
-                            color: Colors.white,
+                            color: colorScheme.onPrimary,
                             fontWeight: FontWeight.w800,
                           ),
                     ),
@@ -369,14 +370,14 @@ class _ProviderHomeScreenState extends State<ProviderHomeScreen> {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: Colors.white.withValues(alpha: 0.88),
+                            color: colorScheme.onPrimary.withValues(alpha: 0.88),
                           ),
                     ),
                   ],
                 ),
               ),
               const SizedBox(width: 8),
-              const Icon(Icons.chevron_right, color: Colors.white),
+              Icon(Icons.chevron_right, color: colorScheme.onPrimary),
             ],
           ),
         ),
@@ -429,17 +430,17 @@ class _ProviderHomeScreenState extends State<ProviderHomeScreen> {
             Container(
               width: 44,
               height: 44,
-              decoration: const BoxDecoration(
-                color: AppColors.primaryLight,
+              decoration: BoxDecoration(
+                color: colorScheme.primary,
                 shape: BoxShape.circle,
               ),
               child: Center(
                 child: Text(
                   initialsOf(provider.name),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w700,
-                    color: Colors.white,
+                    color: colorScheme.onPrimary,
                   ),
                 ),
               ),
@@ -478,7 +479,7 @@ class _ProviderHomeScreenState extends State<ProviderHomeScreen> {
                   const SizedBox(height: 2),
                   Text(
                     '${provider.vehicleType.icon} '
-                    '${provider.vehicleType.displayName} · '
+                    '${provider.vehicleType.labelFor(l10n)} · '
                     '${provider.vehiclePlate}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -490,7 +491,7 @@ class _ProviderHomeScreenState extends State<ProviderHomeScreen> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: AppColors.warning,
+                            color: warningTone(context),
                             fontWeight: FontWeight.w600,
                           ),
                     ),
@@ -543,8 +544,8 @@ class _ProviderHomeScreenState extends State<ProviderHomeScreen> {
               padding: const EdgeInsetsDirectional.only(end: 8),
               child: Tooltip(
                 message: l10n.noConnection,
-                child: const Icon(Icons.cloud_off,
-                    color: AppColors.error, size: 20),
+                child: Icon(Icons.cloud_off,
+                    color: colorScheme.error, size: 20),
               ),
             ),
         ],
@@ -614,7 +615,7 @@ class _ProviderHomeScreenState extends State<ProviderHomeScreen> {
         children: [
           Row(
             children: [
-              const Icon(Icons.payments, color: AppColors.accent, size: 20),
+              Icon(Icons.payments, color: colorScheme.primary, size: 20),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -667,6 +668,7 @@ class _ProviderHomeScreenState extends State<ProviderHomeScreen> {
 
   Widget _buildIncomingRequests(BuildContext context, ProviderState state) {
     final l10n = AppLocalizations.of(context);
+    final colorScheme = Theme.of(context).colorScheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -690,14 +692,14 @@ class _ProviderHomeScreenState extends State<ProviderHomeScreen> {
                       padding: const EdgeInsets.symmetric(
                           horizontal: 9, vertical: 3),
                       decoration: BoxDecoration(
-                        color: AppColors.accent,
+                        color: colorScheme.primary,
                         borderRadius: BorderRadius.circular(100),
                       ),
                       child: Text(
                         state.incomingRequests.length.toString(),
                         textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          color: Colors.white,
+                        style: TextStyle(
+                          color: colorScheme.onPrimary,
                           fontSize: 13,
                           fontWeight: FontWeight.w700,
                         ),
@@ -709,7 +711,7 @@ class _ProviderHomeScreenState extends State<ProviderHomeScreen> {
             ),
             // Manual refresh button
             IconButton(
-              icon: const Icon(Icons.refresh, color: AppColors.accent),
+              icon: Icon(Icons.refresh, color: colorScheme.primary),
               onPressed: () {
                 state.refreshRequests();
                 _loadStats();
@@ -1070,10 +1072,10 @@ class _IncomingRequestCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: colorScheme.surface,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.accent, width: 1.5),
+        border: Border.all(color: colorScheme.primary, width: 1.5),
         boxShadow: [
           BoxShadow(
-            color: AppColors.accent.withValues(alpha: 0.12),
+            color: colorScheme.primary.withValues(alpha: 0.12),
             blurRadius: 18,
             offset: const Offset(0, 6),
           ),
@@ -1087,12 +1089,12 @@ class _IncomingRequestCard extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              const Icon(Icons.near_me, size: 20, color: AppColors.accent),
+              Icon(Icons.near_me, size: 20, color: colorScheme.primary),
               const SizedBox(width: 8),
               Text(
                 '${distance.toStringAsFixed(1)} ${l10n.km}',
                 style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                      color: AppColors.accent,
+                      color: colorScheme.primary,
                     ),
               ),
               const Spacer(),
@@ -1142,8 +1144,8 @@ class _IncomingRequestCard extends StatelessWidget {
                 _infoChip(
                   context,
                   icon: request.serviceType!.icon,
-                  iconColor: AppColors.primary,
-                  label: request.serviceType!.label,
+                  iconColor: colorScheme.primary,
+                  label: request.serviceType!.labelFor(l10n),
                 ),
               if (request.estimatedFare != null)
                 _infoChip(
@@ -1169,7 +1171,7 @@ class _IncomingRequestCard extends StatelessWidget {
           _detailRow(
             context,
             icon: Icons.location_on,
-            iconColor: AppColors.userMarker,
+            iconColor: colorScheme.secondary,
             // Coordinates are a number pair, so they read left-to-right in
             // Arabic too.
             textDirection: TextDirection.ltr,

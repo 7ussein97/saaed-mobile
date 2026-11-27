@@ -85,6 +85,12 @@ class AppLocalizations {
   String get agreeToTerms => _translate('agree_to_terms');
   String get registrationFailed => _translate('registration_failed');
 
+  // ==================== SERVICE TYPES ====================
+  String get serviceTowing => _translate('service_towing');
+  String get serviceFlatTire => _translate('service_flat_tire');
+  String get serviceFuel => _translate('service_fuel');
+  String get serviceJumpStart => _translate('service_jump_start');
+
   // ==================== VEHICLE TYPES ====================
   String get flatbed => _translate('flatbed');
   String get towTruck => _translate('tow_truck');
@@ -301,6 +307,7 @@ class AppLocalizations {
   String get selectDatetime => _translate('select_datetime');
   String get requestScheduled => _translate('request_scheduled');
   String get statusScheduled => _translate('status_scheduled');
+  String get statusInProgress => _translate('status_in_progress');
   String get pickDropoff => _translate('pick_dropoff');
   String get dropoffLocation => _translate('dropoff_location');
   String get dropoffOptional => _translate('dropoff_optional');
@@ -613,6 +620,12 @@ class AppLocalizations {
     'agree_to_terms': 'By registering, you agree to our Terms of Service',
     'registration_failed': 'Registration failed',
 
+    // Service Types
+    'service_towing': 'Towing',
+    'service_flat_tire': 'Flat Tire',
+    'service_fuel': 'Fuel',
+    'service_jump_start': 'Jump Start',
+
     // Vehicle Types
     'flatbed': 'Flatbed',
     'tow_truck': 'Tow Truck',
@@ -803,6 +816,7 @@ class AppLocalizations {
     'select_datetime': 'Select date & time',
     'request_scheduled': 'Your request has been scheduled',
     'status_scheduled': 'Scheduled',
+    'status_in_progress': 'Service in Progress',
     'pick_dropoff': 'Pick drop-off location',
     'dropoff_location': 'Drop-off location',
     'dropoff_optional': 'Drop-off (optional)',
@@ -1060,6 +1074,12 @@ class AppLocalizations {
     'agree_to_terms': 'بالتسجيل، أنت توافق على شروط الخدمة',
     'registration_failed': 'فشل التسجيل',
 
+    // Service Types
+    'service_towing': 'سحب',
+    'service_flat_tire': 'إطار مثقوب',
+    'service_fuel': 'وقود',
+    'service_jump_start': 'شحن البطارية',
+
     // Vehicle Types
     'flatbed': 'سطحة',
     'tow_truck': 'ونش',
@@ -1250,6 +1270,7 @@ class AppLocalizations {
     'select_datetime': 'اختر التاريخ والوقت',
     'request_scheduled': 'تمت جدولة طلبك',
     'status_scheduled': 'مجدول',
+    'status_in_progress': 'الخدمة قيد التنفيذ',
     'pick_dropoff': 'اختر موقع التسليم',
     'dropoff_location': 'موقع التسليم',
     'dropoff_optional': 'التسليم (اختياري)',

@@ -11,15 +11,26 @@ import '../../core/services/routing_service.dart';
 import '../../data/models/models.dart';
 
 /// Colour matrix that turns the standard (light) OpenStreetMap raster tiles
-/// into a dark basemap: an inversion combined with a 180° hue rotation, so
-/// water stays blue and parkland stays green instead of flipping to their
-/// complements, then lightly desaturated and cooled towards the navy of the
-/// dark theme. Land lands around #1E1E21, water #22465D and labels invert to a
-/// bright #BDCCE6 with dark halos, which keeps street names readable.
+/// into a dark basemap.
+///
+/// Each row is the same steep gain on luminance (every row sums to 1.9, so
+/// neutral greys stay neutral) plus an opponent-colour term that keeps the
+/// hue of whatever the pixel was: red against cyan, green against magenta,
+/// blue against yellow. The gain is deliberately steeper than the tiles' own
+/// contrast, which is what pulls the near-white road fills clear of the
+/// near-white land instead of crushing both into the same black.
+///
+/// Output: land #20242C, minor-road fills #303E60 — a step lighter than the
+/// land they cross (1.47:1), with their grey casings pushed to black so
+/// streets read as ribbons rather than trenches — classified roads warmer and
+/// lighter still (#5B0000 motorway through #516500 secondary), water #000055,
+/// parkland #006100, woodland #001500 and built-up blocks close to black.
+/// Labels keep their own polarity: the glyphs go black and it is their white
+/// halo, which lands on the road tone, that carries them over the land.
 const ColorFilter _darkTileFilter = ColorFilter.matrix(<double>[
-  0.4124, -1.1560, -0.1164, 0, 233.3, //
-  -0.3684, -0.4271, -0.1245, 0, 250.6, //
-  -0.4084, -1.3711, 0.7595, 0, 282.1, //
+  3.070, -0.300, -0.870, 0, -436.5, //
+  -0.130, 2.850, -0.820, 0, -422.6, //
+  -0.830, -0.450, 3.180, 0, -388.5, //
   0, 0, 0, 1, 0, //
 ]);
 
@@ -48,8 +59,9 @@ class OsmTileLayer extends StatelessWidget {
 /// Attribution required by the OpenStreetMap tile usage policy.
 ///
 /// Kept permanently visible — it is a licence condition, not decoration — and
-/// opens the OpenStreetMap copyright page when tapped. Call sites position it
-/// clear of any sheet that overlays the map.
+/// opens the OpenStreetMap copyright page when tapped. [AppMap] gives it a
+/// band of its own, clear of the map's controls and of whatever the host
+/// screen stacks over the map.
 class OsmAttribution extends StatelessWidget {
   const OsmAttribution({super.key});
 
@@ -135,11 +147,26 @@ class AppMap extends StatefulWidget {
   /// location updates (used on the customer tracking screen).
   final bool followProvider;
 
-  /// Moves the OpenStreetMap credit to the top of the map, clear of the
-  /// screen's own top bar. The credit has to stay visible — it is a licence
-  /// condition — so screens that stack a panel over the bottom of the map set
-  /// this rather than letting the panel bury it.
+  /// Moves the OpenStreetMap credit to the top of the map, under the map's own
+  /// controls, clear of the screen's own top bar. The credit has to stay
+  /// visible — it is a licence condition — so screens that stack a panel over
+  /// the bottom of the map set this rather than letting the panel bury it.
   final bool attributionOnTop;
+
+  /// Height of the host screen's own floating top chrome, measured from below
+  /// the status bar. Everything the map draws at the top — the minimize
+  /// toggle, the route card, the credit — starts below it, so none of them can
+  /// land under an app bar or a close button.
+  ///
+  /// Defaults to a standard round-button bar whenever [attributionOnTop] is
+  /// set, since that flag already marks the screens that float a bar over the
+  /// map; pass a value when the bar is a different height.
+  final double? topChromeInset;
+
+  /// Extra room at the bottom of the map for a sheet or panel that overlays
+  /// it. The credit and the recenter button sit above it rather than behind
+  /// the sheet.
+  final double attributionBottomInset;
 
   const AppMap({
     super.key,
@@ -166,6 +193,8 @@ class AppMap extends StatefulWidget {
     this.initiallyExpanded = true,
     this.followProvider = false,
     this.attributionOnTop = false,
+    this.topChromeInset,
+    this.attributionBottomInset = 0,
   });
 
   @override
@@ -175,6 +204,16 @@ class AppMap extends StatefulWidget {
 class _AppMapState extends State<AppMap> with TickerProviderStateMixin {
   static const Duration _cameraAnimDuration = Duration(milliseconds: 600);
   static const Duration _markerAnimDuration = Duration(milliseconds: 1000);
+
+  /// Gap the overlays keep from the edges of the map and from each other, so
+  /// the controls, the route card, the recenter button and the credit each
+  /// own their band instead of stacking on top of one another.
+  static const double _overlayInset = 12;
+
+  /// Height assumed for a host screen's floating top bar — a round icon
+  /// button with room to breathe — when the screen states no
+  /// [AppMap.topChromeInset] of its own.
+  static const double _hostChromeHeight = 56;
 
   late MapController _mapController;
   late final AnimationController _markerAnimController;
@@ -233,6 +272,10 @@ class _AppMapState extends State<AppMap> with TickerProviderStateMixin {
 
   bool get _hasExplicitRoute =>
       widget.routeStart != null && widget.routeEnd != null;
+
+  double get _topChromeInset =>
+      widget.topChromeInset ??
+      (widget.attributionOnTop ? _hostChromeHeight : 0);
 
   @override
   void didUpdateWidget(AppMap oldWidget) {
@@ -441,169 +484,175 @@ class _AppMapState extends State<AppMap> with TickerProviderStateMixin {
     final routeStartPoint = _routeStart?.toLatLng();
     final routeEndPoint = _routeEnd?.toLatLng();
 
+    final viewPadding = MediaQuery.of(context).padding;
+    final showRouteCard = widget.showRouteInfo && _routeInfo != null;
+    // The card carries its own spinner, so the standalone one is only for the
+    // screens that track a route without showing the card.
+    final showBusyChip = _isLoadingRoute && widget.showRoute && !showRouteCard;
+    final showRecenter = _hasUserInteracted && widget.showRoute;
+    final showControls = widget.minimizable || showRouteCard || showBusyChip;
+
     return Stack(
       children: [
         FlutterMap(
-      mapController: _mapController,
-      options: MapOptions(
-        initialCenter: _initialCenter,
-        initialZoom: widget.initialZoom,
-        minZoom: AppConstants.minZoom,
-        maxZoom: AppConstants.maxZoom,
-        backgroundColor: theme.colorScheme.surfaceContainerHighest,
-        onMapReady: () {
-          _mapReady = true;
-          if (_lastRouteKey != null) _maybeFitRoute(_lastRouteKey!);
-        },
-        onTap: widget.onMapTap != null
-            ? (_, point) => widget.onMapTap!(point.latitude, point.longitude)
-            : null,
-        // Detect when user interacts with the map
-        onPositionChanged: (position, hasGesture) {
-          if (hasGesture && !_hasUserInteracted) {
-            setState(() {
-              _hasUserInteracted = true;
-            });
-          }
-        },
-        // Enable all interactions
-        interactionOptions: const InteractionOptions(
-          flags: InteractiveFlag.all,
-        ),
-      ),
-      children: [
-        // Map tiles layer — OpenStreetMap, colour-filtered in the dark theme
-        const OsmTileLayer(),
-
-        // Navigation route line — Google-Maps-style double polyline
-        // (white outer border + bold blue inner).
-        if (widget.showRoute && _routePoints != null && _routePoints!.length > 1)
-          PolylineLayer(
-            polylines: [
-              // White border for contrast over any map tile color
-              Polyline(
-                points: _routePoints!,
-                color: Colors.white,
-                strokeWidth: 11,
-              ),
-              // Main blue route line
-              Polyline(
-                points: _routePoints!,
-                color: const Color(0xFF1A73E8), // Google Maps blue
-                strokeWidth: 7,
-              ),
-            ],
-          )
-        // Fallback to straight line while loading or if route fails
-        else if (widget.showRoute &&
-            routeStartPoint != null &&
-            routeEndPoint != null)
-          PolylineLayer(
-            polylines: [
-              Polyline(
-                points: [routeStartPoint, routeEndPoint],
-                color: AppColors.accent.withValues(alpha: 0.5),
-                strokeWidth: 4,
-                pattern: const StrokePattern.dotted(spacingFactor: 2),
-              ),
-            ],
-          ),
-
-        // Markers layer (above the route line)
-        MarkerLayer(
-          markers: _buildMarkers(),
-        ),
-      ],
-    ),
-
-    // OpenStreetMap credit — required by the OSM tile usage policy, so it is
-    // placed where the screen's own overlays cannot cover it.
-    if (widget.attributionOnTop)
-      PositionedDirectional(
-        top: MediaQuery.of(context).padding.top + 64,
-        end: 8,
-        child: const OsmAttribution(),
-      )
-    else
-      const PositionedDirectional(
-        start: 8,
-        bottom: 8,
-        child: OsmAttribution(),
-      ),
-
-    // Route info overlay
-    if (widget.showRouteInfo && _routeInfo != null)
-      Positioned(
-        top: 16,
-        left: 16,
-        right: 16,
-        child: _RouteInfoCard(
-          routeInfo: _routeInfo!,
-          isLoading: _isLoadingRoute,
-        ),
-      ),
-
-    // Loading indicator
-    if (_isLoadingRoute && widget.showRoute)
-      Positioned(
-        top: 16,
-        right: 16,
-        child: Container(
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            color: theme.colorScheme.surface,
-            borderRadius: BorderRadius.circular(8),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.1),
-                blurRadius: 4,
-              ),
-            ],
-          ),
-          child: const SizedBox(
-            width: 20,
-            height: 20,
-            child: CircularProgressIndicator(
-              strokeWidth: 2,
-              color: AppColors.accent,
+          mapController: _mapController,
+          options: MapOptions(
+            initialCenter: _initialCenter,
+            initialZoom: widget.initialZoom,
+            minZoom: AppConstants.minZoom,
+            maxZoom: AppConstants.maxZoom,
+            backgroundColor: theme.colorScheme.surfaceContainerHighest,
+            onMapReady: () {
+              _mapReady = true;
+              if (_lastRouteKey != null) _maybeFitRoute(_lastRouteKey!);
+            },
+            onTap: widget.onMapTap != null
+                ? (_, point) =>
+                    widget.onMapTap!(point.latitude, point.longitude)
+                : null,
+            // Detect when user interacts with the map
+            onPositionChanged: (position, hasGesture) {
+              if (hasGesture && !_hasUserInteracted) {
+                setState(() {
+                  _hasUserInteracted = true;
+                });
+              }
+            },
+            // Enable all interactions
+            interactionOptions: const InteractionOptions(
+              flags: InteractiveFlag.all,
             ),
           ),
-        ),
-      ),
+          children: [
+            // Map tiles layer — OpenStreetMap, colour-filtered in the dark theme
+            const OsmTileLayer(),
 
-    // Recenter button (shows when user has panned away)
-    if (_hasUserInteracted && widget.showRoute)
-      Positioned(
-        bottom: 16,
-        right: 16,
-        child: FloatingActionButton.small(
-          heroTag: 'recenter',
-          backgroundColor: theme.colorScheme.surface,
-          onPressed: _recenterMap,
-          child: const Icon(
-            Icons.my_location,
-            color: AppColors.accent,
+            // Navigation route line — Google-Maps-style double polyline
+            // (white outer border + bold blue inner).
+            if (widget.showRoute &&
+                _routePoints != null &&
+                _routePoints!.length > 1)
+              PolylineLayer(
+                polylines: [
+                  // White border for contrast over any map tile color
+                  Polyline(
+                    points: _routePoints!,
+                    color: Colors.white,
+                    strokeWidth: 11,
+                  ),
+                  // Main blue route line
+                  Polyline(
+                    points: _routePoints!,
+                    color: const Color(0xFF1A73E8), // Google Maps blue
+                    strokeWidth: 7,
+                  ),
+                ],
+              )
+            // Fallback to straight line while loading or if route fails
+            else if (widget.showRoute &&
+                routeStartPoint != null &&
+                routeEndPoint != null)
+              PolylineLayer(
+                polylines: [
+                  Polyline(
+                    points: [routeStartPoint, routeEndPoint],
+                    color: AppColors.accent.withValues(alpha: 0.5),
+                    strokeWidth: 4,
+                    pattern: const StrokePattern.dotted(spacingFactor: 2),
+                  ),
+                ],
+              ),
+
+            // Markers layer (above the route line)
+            MarkerLayer(
+              markers: _buildMarkers(),
+            ),
+          ],
+        ),
+
+        // Top band: the map's controls and, on screens whose bottom is taken
+        // by a panel, the credit underneath them. It starts below the status
+        // bar and the host's own chrome, and stacks rather than overlaps.
+        PositionedDirectional(
+          top: viewPadding.top + _topChromeInset + _overlayInset,
+          start: _overlayInset,
+          end: _overlayInset,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (showControls)
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (widget.minimizable) ...[
+                      FloatingActionButton.small(
+                        heroTag: 'map-toggle',
+                        backgroundColor: theme.colorScheme.surface,
+                        tooltip:
+                            _isExpanded ? l10n.minimizeMap : l10n.maximizeMap,
+                        onPressed: _toggleExpanded,
+                        child: Icon(
+                          _isExpanded
+                              ? Icons.fullscreen_exit
+                              : Icons.fullscreen,
+                          color: AppColors.accent,
+                        ),
+                      ),
+                      const SizedBox(width: _overlayInset),
+                    ],
+                    Expanded(
+                      child: showRouteCard
+                          ? _RouteInfoCard(
+                              routeInfo: _routeInfo!,
+                              isLoading: _isLoadingRoute,
+                            )
+                          : const SizedBox.shrink(),
+                    ),
+                    if (showBusyChip) ...[
+                      const SizedBox(width: _overlayInset),
+                      const _RouteBusyChip(),
+                    ],
+                  ],
+                ),
+              if (widget.attributionOnTop) ...[
+                if (showControls) const SizedBox(height: _overlayInset),
+                const Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: OsmAttribution(),
+                ),
+              ],
+            ],
           ),
         ),
-      ),
 
-    // Minimize / maximize toggle
-    if (widget.minimizable)
-      Positioned(
-        top: 16,
-        left: 16,
-        child: FloatingActionButton.small(
-          heroTag: 'map-toggle',
-          backgroundColor: theme.colorScheme.surface,
-          tooltip: _isExpanded ? l10n.minimizeMap : l10n.maximizeMap,
-          onPressed: _toggleExpanded,
-          child: Icon(
-            _isExpanded ? Icons.fullscreen_exit : Icons.fullscreen,
-            color: AppColors.accent,
+        // Bottom band: the credit on screens that leave the bottom of the map
+        // free, and the recenter button opposite it.
+        if (!widget.attributionOnTop || showRecenter)
+          PositionedDirectional(
+            bottom: viewPadding.bottom +
+                widget.attributionBottomInset +
+                _overlayInset,
+            start: _overlayInset,
+            end: _overlayInset,
+            child: Row(
+              children: [
+                if (!widget.attributionOnTop) const OsmAttribution(),
+                const Spacer(),
+                if (showRecenter)
+                  FloatingActionButton.small(
+                    heroTag: 'recenter',
+                    backgroundColor: theme.colorScheme.surface,
+                    onPressed: _recenterMap,
+                    child: const Icon(
+                      Icons.my_location,
+                      color: AppColors.accent,
+                    ),
+                  ),
+              ],
+            ),
           ),
-        ),
-      ),
-    ],
+      ],
     );
   }
 
@@ -852,6 +901,39 @@ class _NearbyProviderMarker extends StatelessWidget {
   }
 }
 
+/// Standalone "fetching the route" pip, for the screens that follow a route
+/// without showing the route card.
+class _RouteBusyChip extends StatelessWidget {
+  const _RouteBusyChip();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Container(
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surface,
+        borderRadius: BorderRadius.circular(8),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.1),
+            blurRadius: 4,
+          ),
+        ],
+      ),
+      child: const SizedBox(
+        width: 20,
+        height: 20,
+        child: CircularProgressIndicator(
+          strokeWidth: 2,
+          color: AppColors.accent,
+        ),
+      ),
+    );
+  }
+}
+
 /// Route information card overlay
 class _RouteInfoCard extends StatelessWidget {
   final RouteResult routeInfo;
@@ -899,29 +981,15 @@ class _RouteInfoCard extends StatelessWidget {
           const SizedBox(width: 12),
 
           // Distance
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                routeInfo.formattedDistance,
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                  color: theme.colorScheme.onSurface,
-                ),
-              ),
-              Text(
-                l10n.distance,
-                style: TextStyle(
-                  fontSize: 11,
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ],
+          Flexible(
+            child: _RouteFigure(
+              value: routeInfo.formattedDistance,
+              label: l10n.distance,
+              color: theme.colorScheme.onSurface,
+            ),
           ),
 
-          const SizedBox(width: 24),
+          const SizedBox(width: 12),
 
           // Divider
           Container(
@@ -930,29 +998,17 @@ class _RouteInfoCard extends StatelessWidget {
             color: theme.dividerColor,
           ),
 
-          const SizedBox(width: 24),
+          const SizedBox(width: 12),
 
-          // ETA
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                routeInfo.formattedDuration,
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.accent,
-                ),
-              ),
-              Text(
-                l10n.eta,
-                style: TextStyle(
-                  fontSize: 11,
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ],
+          // ETA — the brand tone the scheme carries, which is the deep orange
+          // on the light card and the bright one on the dark card. The flat
+          // accent would be unreadable on white.
+          Flexible(
+            child: _RouteFigure(
+              value: routeInfo.formattedDuration,
+              label: l10n.eta,
+              color: theme.colorScheme.primary,
+            ),
           ),
 
           if (isLoading) ...[
@@ -968,6 +1024,52 @@ class _RouteInfoCard extends StatelessWidget {
           ],
         ],
       ),
+    );
+  }
+}
+
+/// One figure on the route card: the number, and what it measures under it.
+/// Both lines stay on one line so the card can be squeezed between the map's
+/// controls on a narrow screen.
+class _RouteFigure extends StatelessWidget {
+  final String value;
+  final String label;
+  final Color color;
+
+  const _RouteFigure({
+    required this.value,
+    required this.label,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          value,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+            color: color,
+          ),
+        ),
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 11,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ],
     );
   }
 }

@@ -128,6 +128,7 @@ class _ActiveJobScreenState extends State<ActiveJobScreen> {
     TowRequestModel job,
   ) {
     final l10n = AppLocalizations.of(context);
+    final colorScheme = Theme.of(context).colorScheme;
     final chatOpen = job.status == RequestStatus.awaitingCustomer ||
         job.status == RequestStatus.accepted ||
         job.status == RequestStatus.arrived ||
@@ -138,7 +139,7 @@ class _ActiveJobScreenState extends State<ActiveJobScreen> {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
           decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.surface,
+            color: colorScheme.surface,
             borderRadius: BorderRadius.circular(20),
             boxShadow: [
               BoxShadow(
@@ -154,13 +155,13 @@ class _ActiveJobScreenState extends State<ActiveJobScreen> {
                 width: 10,
                 height: 10,
                 decoration: BoxDecoration(
-                  color: _getStatusColor(context, job.status),
+                  color: statusTone(context, job.status),
                   shape: BoxShape.circle,
                 ),
               ),
               const SizedBox(width: 8),
               Text(
-                job.status.displayName,
+                job.status.labelFor(l10n),
                 style: const TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
@@ -174,7 +175,7 @@ class _ActiveJobScreenState extends State<ActiveJobScreen> {
         if (chatOpen) ...[
           Container(
             decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surface,
+              color: colorScheme.surface,
               shape: BoxShape.circle,
               boxShadow: [
                 BoxShadow(
@@ -187,7 +188,7 @@ class _ActiveJobScreenState extends State<ActiveJobScreen> {
             child: IconButton(
               icon: buildChatIcon(
                 unread: state.unreadMessages,
-                color: AppColors.primary,
+                color: colorScheme.primary,
               ),
               onPressed: () => openCustomerChat(context, state, job),
               tooltip: l10n.chatWithCustomer,
@@ -198,40 +199,24 @@ class _ActiveJobScreenState extends State<ActiveJobScreen> {
         // Navigate button
         Container(
           decoration: BoxDecoration(
-            color: AppColors.primary,
+            color: colorScheme.primary,
             shape: BoxShape.circle,
             boxShadow: [
               BoxShadow(
-                color: AppColors.primary.withValues(alpha: 0.3),
+                color: colorScheme.primary.withValues(alpha: 0.3),
                 blurRadius: 10,
                 offset: const Offset(0, 4),
               ),
             ],
           ),
           child: IconButton(
-            icon: const Icon(Icons.navigation, color: Colors.white),
+            icon: Icon(Icons.navigation, color: colorScheme.onPrimary),
             onPressed: () => _openNavigation(context, job),
             tooltip: l10n.navigate,
           ),
         ),
       ],
     );
-  }
-
-  Color _getStatusColor(BuildContext context, RequestStatus status) {
-    switch (status) {
-      case RequestStatus.awaitingCustomer:
-      case RequestStatus.accepted:
-        return AppColors.accent;
-      case RequestStatus.arrived:
-        return AppColors.success;
-      case RequestStatus.inProgress:
-        return AppColors.warning;
-      case RequestStatus.completed:
-        return AppColors.success;
-      default:
-        return Theme.of(context).colorScheme.onSurfaceVariant;
-    }
   }
 
   Widget _buildBottomPanel(
@@ -291,12 +276,13 @@ class _ActiveJobScreenState extends State<ActiveJobScreen> {
     TowRequestModel job,
   ) {
     final l10n = AppLocalizations.of(context);
+    final colorScheme = Theme.of(context).colorScheme;
     final distance = state.currentProvider?.distanceToUser(job.pickupLocation);
 
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainerHighest,
+        color: colorScheme.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(20),
       ),
       child: Column(
@@ -350,15 +336,15 @@ class _ActiveJobScreenState extends State<ActiveJobScreen> {
                     vertical: 6,
                   ),
                   decoration: BoxDecoration(
-                    color: AppColors.accent.withValues(alpha: 0.1),
+                    color: colorScheme.primary.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
-                    '${distance.toStringAsFixed(1)} km',
-                    style: const TextStyle(
+                    '${distance.toStringAsFixed(1)} ${l10n.km}',
+                    style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
-                      color: AppColors.accent,
+                      color: colorScheme.primary,
                     ),
                   ),
                 ),
@@ -431,8 +417,8 @@ class _ActiveJobScreenState extends State<ActiveJobScreen> {
                 style: Theme.of(context).textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w700,
                       color: job.estimatedFare != null
-                          ? AppColors.primary
-                          : Theme.of(context).colorScheme.onSurfaceVariant,
+                          ? colorScheme.primary
+                          : colorScheme.onSurfaceVariant,
                     ),
               ),
             ],
@@ -543,6 +529,7 @@ class _ActiveJobScreenState extends State<ActiveJobScreen> {
     TowRequestModel job,
   ) {
     final l10n = AppLocalizations.of(context);
+    final colorScheme = Theme.of(context).colorScheme;
     final fareSet = job.estimatedFare != null;
 
     switch (job.status) {
@@ -551,17 +538,18 @@ class _ActiveJobScreenState extends State<ActiveJobScreen> {
         return Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: AppColors.accent.withValues(alpha: 0.1),
+            color: colorScheme.primary.withValues(alpha: 0.1),
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: AppColors.accent.withValues(alpha: 0.3)),
+            border:
+                Border.all(color: colorScheme.primary.withValues(alpha: 0.3)),
           ),
           child: Row(
             children: [
-              const SizedBox(
+              SizedBox(
                 width: 24,
                 height: 24,
                 child: CircularProgressIndicator(
-                    strokeWidth: 2, color: AppColors.accent),
+                    strokeWidth: 2, color: colorScheme.primary),
               ),
               const SizedBox(width: 16),
               Expanded(
@@ -646,10 +634,10 @@ class _ActiveJobScreenState extends State<ActiveJobScreen> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.payments,
                     size: 16,
-                    color: AppColors.warning,
+                    color: warningTone(context),
                   ),
                   const SizedBox(width: 6),
                   Flexible(
@@ -657,7 +645,7 @@ class _ActiveJobScreenState extends State<ActiveJobScreen> {
                       l10n.priceNotSet,
                       textAlign: TextAlign.center,
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: AppColors.warning,
+                            color: warningTone(context),
                             fontWeight: FontWeight.w600,
                           ),
                     ),
@@ -702,7 +690,8 @@ class _ActiveJobScreenState extends State<ActiveJobScreen> {
             EmergencyButton(
               label: l10n.backToDashboard,
               icon: Icons.home,
-              backgroundColor: AppColors.primary,
+              backgroundColor: colorScheme.primary,
+              foregroundColor: colorScheme.onPrimary,
               onPressed: () => _handleBackToDashboard(context, state),
             ),
           ],
@@ -867,7 +856,8 @@ class _ActiveJobScreenState extends State<ActiveJobScreen> {
           ElevatedButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
             style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.accent,
+              backgroundColor: Theme.of(dialogContext).colorScheme.primary,
+              foregroundColor: Theme.of(dialogContext).colorScheme.onPrimary,
             ),
             child: Text(l10n.updateLocation),
           ),
@@ -1034,8 +1024,8 @@ Future<double?> askForFare(
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.accent,
-                foregroundColor: Colors.white,
+                backgroundColor: Theme.of(dialogContext).colorScheme.primary,
+                foregroundColor: Theme.of(dialogContext).colorScheme.onPrimary,
               ),
               onPressed: () {
                 final value = parsed();
@@ -1210,8 +1200,8 @@ Future<void> showRateCustomerDialog(
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.accent,
-              foregroundColor: Colors.white,
+              backgroundColor: Theme.of(dialogContext).colorScheme.primary,
+              foregroundColor: Theme.of(dialogContext).colorScheme.onPrimary,
             ),
             onPressed: () async {
               final comment = commentController.text.trim();
