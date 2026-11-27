@@ -66,6 +66,27 @@ Future<List<T>?> _readList<T>(
   }
 }
 
+/// The grab bar every bottom sheet on this screen opens with, so they all
+/// announce themselves the same way.
+class _SheetHandle extends StatelessWidget {
+  const _SheetHandle();
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Container(
+        width: 40,
+        height: 4,
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.outline,
+          borderRadius: BorderRadius.circular(100),
+        ),
+      ),
+    );
+  }
+}
+
 class RequesterHomeScreen extends StatefulWidget {
   const RequesterHomeScreen({super.key});
 
@@ -383,30 +404,55 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
     final l10n = AppLocalizations.of(context);
     final picked = await showModalBottomSheet<CoverageProfileModel>(
       context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
       builder: (sheetContext) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const SizedBox(height: 16),
-            Text(l10n.useMyInsurance,
-                style: Theme.of(sheetContext).textTheme.titleLarge),
-            const SizedBox(height: 8),
-            ..._coverage.map(
-              (profile) => ListTile(
-                leading:
-                    const Icon(Icons.verified_user, color: AppColors.primary),
-                title: Text(profile.payer.name),
-                subtitle: Text(profile.vehicle.plateNumber),
-                trailing: profile.id == _selectedCoverage?.id
-                    ? const Icon(Icons.check, color: AppColors.primary)
-                    : null,
-                enabled: profile.covers(_selectedService),
-                onTap: () => Navigator.of(sheetContext).pop(profile),
+            const _SheetHandle(),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+              child: Text(
+                l10n.useMyInsurance,
+                style: Theme.of(sheetContext).textTheme.titleLarge,
               ),
             ),
+            ..._coverage.map(
+              (profile) {
+                final covers = profile.covers(_selectedService);
+                return ListTile(
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+                  leading: Icon(
+                    Icons.verified_user,
+                    color: covers
+                        ? AppColors.primary
+                        : Theme.of(sheetContext).colorScheme.onSurfaceVariant,
+                  ),
+                  title: Text(
+                    profile.payer.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  // A policy that cannot pay for the selected service says so
+                  // rather than sitting there greyed out with no reason given.
+                  subtitle: Text(
+                    covers
+                        ? profile.vehicle.plateNumber
+                        : '${profile.vehicle.plateNumber} · '
+                            '${l10n.coverageNotApplicable}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  trailing: profile.id == _selectedCoverage?.id
+                      ? const Icon(Icons.check_circle,
+                          color: AppColors.success)
+                      : null,
+                  enabled: covers,
+                  onTap: () => Navigator.of(sheetContext).pop(profile),
+                );
+              },
+            ),
+            const SizedBox(height: 8),
           ],
         ),
       ),
@@ -772,44 +818,61 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
     final auth = context.read<AuthService>();
     showModalBottomSheet<void>(
       context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
       builder: (sheetContext) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            const _SheetHandle(),
+            const SizedBox(height: 4),
             ListTile(
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
               leading:
                   const Icon(Icons.directions_car, color: AppColors.primary),
               title: Text(l10n.myVehicles),
+              trailing: const Icon(Icons.chevron_right, size: 20),
               onTap: () {
                 Navigator.of(sheetContext).pop();
                 _openCoverageArea(const VehiclesScreen());
               },
             ),
             ListTile(
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
               leading:
                   const Icon(Icons.verified_user, color: AppColors.primary),
               title: Text(l10n.myInsurance),
-              subtitle: Text(l10n.youPayNothing),
+              subtitle: Text(
+                l10n.youPayNothing,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              trailing: const Icon(Icons.chevron_right, size: 20),
               onTap: () {
                 Navigator.of(sheetContext).pop();
                 _openCoverageArea(const CoverageScreen());
               },
             ),
-            const Divider(height: 1),
+            const Divider(height: 16, indent: 20, endIndent: 20),
             ListTile(
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
               leading:
                   const Icon(Icons.local_shipping, color: AppColors.primary),
               title: Text(
-                auth.hasProviderProfile ? l10n.imAProvider : l10n.becomeAProvider,
+                auth.hasProviderProfile
+                    ? l10n.imAProvider
+                    : l10n.becomeAProvider,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
+              trailing: const Icon(Icons.chevron_right, size: 20),
               onTap: () {
                 Navigator.of(sheetContext).pop();
                 _goProvider(auth);
               },
             ),
+            const SizedBox(height: 8),
           ],
         ),
       ),
@@ -884,6 +947,7 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
                   userLocation: appState.currentLocation,
                   showUserMarker: true,
                   showProviderMarker: false,
+                  attributionOnTop: true,
                 ),
                 Positioned(
                   top: MediaQuery.of(context).padding.top + 8,
@@ -907,72 +971,111 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
 
   Widget _buildTopBar(BuildContext context, AppState appState) {
     final l10n = AppLocalizations.of(context);
+    final canPop = Navigator.of(context).canPop();
     return Row(
       children: [
         // Root of the customer flow (the usual case now) → a quiet menu
         // instead of a back arrow that would lead nowhere.
         _circleButton(
-          icon: Navigator.of(context).canPop()
-              ? Icons.arrow_back
-              : Icons.more_horiz,
+          icon: canPop ? Icons.arrow_back : Icons.more_horiz,
+          tooltip: canPop ? l10n.goBack : null,
           onTap: () {
-            if (Navigator.of(context).canPop()) {
+            if (canPop) {
               Navigator.of(context).pop();
             } else {
               _openSecondaryActions();
             }
           },
         ),
-        const SizedBox(width: 12),
-        Text(
-          l10n.appName,
-          style: Theme.of(context)
-              .textTheme
-              .titleLarge
-              ?.copyWith(color: AppColors.primary, fontWeight: FontWeight.w800),
+        const SizedBox(width: 8),
+        // The wordmark rides its own brand pill: over a map tile, text on its
+        // own would be at the mercy of whatever is underneath it.
+        Expanded(
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+              decoration: BoxDecoration(
+                color: AppColors.primary,
+                borderRadius: BorderRadius.circular(100),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x33000000),
+                    blurRadius: 8,
+                    offset: Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(
+                      l10n.appName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.3,
+                      ),
+                    ),
+                  ),
+                  // A bad connection gets a dot here and the full sentence —
+                  // with the way to fix it — in the panel below. The top bar
+                  // stays down to the two things a stranded driver reaches for.
+                  if (appState.apiError != null) ...[
+                    const SizedBox(width: 8),
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: const BoxDecoration(
+                        color: AppColors.accent,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
         ),
-        const Spacer(),
+        const SizedBox(width: 8),
         // Activity / history
         _circleButton(
           icon: Icons.history,
+          tooltip: l10n.activity,
           onTap: () => Navigator.of(context).push(
             MaterialPageRoute(builder: (_) => const ActivityScreen()),
           ),
         ),
         const SizedBox(width: 8),
-        if (appState.apiError != null)
-          Container(
-            margin: const EdgeInsets.only(right: 8),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surface,
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: const Icon(Icons.cloud_off, color: AppColors.error, size: 18),
-          ),
-        // EMERGENCY shortcut (Stitch red pill).
-        GestureDetector(
-          onTap: _callEmergency,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            decoration: BoxDecoration(
-              color: AppColors.error,
-              borderRadius: BorderRadius.circular(24),
-              boxShadow: [
-                BoxShadow(
-                  color: AppColors.error.withValues(alpha: 0.3),
-                  blurRadius: 10,
-                  offset: const Offset(0, 4),
-                ),
-              ],
-            ),
-            child: Text(
-              l10n.emergency,
-              style: const TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.w700,
-                fontSize: 13,
-                letterSpacing: 0.5,
+        // EMERGENCY shortcut — the 9999 call, kept deliberately smaller than
+        // the dispatch button below so only one thing on screen shouts.
+        Material(
+          color: AppColors.error,
+          borderRadius: BorderRadius.circular(100),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: _callEmergency,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.call, size: 16, color: Colors.white),
+                  const SizedBox(width: 6),
+                  Text(
+                    l10n.emergency,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 12,
+                      letterSpacing: 0.5,
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -981,8 +1084,12 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
     );
   }
 
-  Widget _circleButton({required IconData icon, required VoidCallback onTap}) {
-    return Material(
+  Widget _circleButton({
+    required IconData icon,
+    required VoidCallback onTap,
+    String? tooltip,
+  }) {
+    final button = Material(
       color: Theme.of(context).colorScheme.surface,
       shape: const CircleBorder(),
       elevation: 2,
@@ -992,10 +1099,15 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.all(10),
-          child: Icon(icon, color: Theme.of(context).colorScheme.onSurface),
+          child: Icon(
+            icon,
+            size: 22,
+            color: Theme.of(context).colorScheme.onSurface,
+          ),
         ),
       ),
     );
+    return tooltip == null ? button : Tooltip(message: tooltip, child: button);
   }
 
   /// The resume banner for a LIVE request (filled, primary) and the quieter
@@ -1023,9 +1135,9 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
     final accentColor = secondary ? AppColors.primary : Colors.white;
     return Material(
       color: secondary ? colorScheme.surfaceContainerHighest : AppColors.primary,
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(16),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
-        borderRadius: BorderRadius.circular(14),
         onTap: () => _openTracking(request),
         child: Padding(
           padding: const EdgeInsets.all(14),
@@ -1033,6 +1145,7 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
             children: [
               Icon(
                 isScheduled ? Icons.calendar_month : Icons.assistant_navigation,
+                size: 22,
                 color: accentColor,
               ),
               const SizedBox(width: 12),
@@ -1044,6 +1157,8 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
                       isScheduled
                           ? l10n.requestScheduled
                           : l10n.activeRequestBanner,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: onColor,
                         fontWeight: FontWeight.w700,
@@ -1053,23 +1168,91 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
                     const SizedBox(height: 2),
                     Text(
                       subtitle,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: onColor.withValues(alpha: 0.85),
                         fontSize: 13,
+                        height: 1.3,
                       ),
                     ),
                   ],
                 ),
               ),
+              const SizedBox(width: 8),
               Text(
                 l10n.resume,
                 style: TextStyle(
-                    color: accentColor, fontWeight: FontWeight.w700),
+                  color: accentColor,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 14,
+                ),
               ),
-              Icon(Icons.chevron_right, color: accentColor),
+              Icon(Icons.chevron_right, size: 20, color: accentColor),
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  /// One shape for everything that interrupts the dispatch flow: a tinted
+  /// panel, an icon, a headline, an optional sentence and the actions that
+  /// clear it. None of them is ever a gate — the button below stays live.
+  Widget _noticeCard(
+    BuildContext context, {
+    required IconData icon,
+    required Color color,
+    required String title,
+    String? message,
+    List<Widget> actions = const [],
+  }) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icon, size: 20, color: color),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: Theme.of(context)
+                          .textTheme
+                          .titleMedium
+                          ?.copyWith(fontWeight: FontWeight.w700),
+                    ),
+                    if (message != null) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        message,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (actions.isNotEmpty)
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: actions,
+            )
+          else
+            const SizedBox(height: 4),
+        ],
       ),
     );
   }
@@ -1079,29 +1262,14 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
   /// bad and offers a re-check — the button stays live either way.
   Widget _buildConnectionWarning(BuildContext context, AppState appState) {
     final l10n = AppLocalizations.of(context);
-    return Container(
-      padding: const EdgeInsetsDirectional.fromSTEB(14, 4, 4, 4),
-      decoration: BoxDecoration(
-        color: AppColors.warning.withValues(alpha: 0.10),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.warning.withValues(alpha: 0.3)),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.cloud_off, size: 18, color: AppColors.warning),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              l10n.noConnection,
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ),
-          TextButton(
-            onPressed: appState.initialize,
-            child: Text(l10n.retry),
-          ),
-        ],
-      ),
+    return _noticeCard(
+      context,
+      icon: Icons.cloud_off,
+      color: AppColors.warning,
+      title: l10n.noConnection,
+      actions: [
+        TextButton(onPressed: appState.initialize, child: Text(l10n.retry)),
+      ],
     );
   }
 
@@ -1112,85 +1280,36 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
   /// out — an emergency is never gated on an insurer.
   Widget _buildCoverageUnknownCard(
       BuildContext context, AppLocalizations l10n) {
-    return Container(
-      padding: const EdgeInsetsDirectional.fromSTEB(14, 4, 4, 4),
-      decoration: BoxDecoration(
-        color: AppColors.warning.withValues(alpha: 0.10),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.warning.withValues(alpha: 0.3)),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.verified_user, size: 18, color: AppColors.warning),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              '${l10n.myInsurance} · ${l10n.noConnection}',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ),
-          TextButton(
-            onPressed: _loadCoverage,
-            child: Text(l10n.retry),
-          ),
-        ],
-      ),
+    return _noticeCard(
+      context,
+      icon: Icons.verified_user,
+      color: AppColors.warning,
+      title: l10n.myInsurance,
+      message: l10n.noConnection,
+      actions: [
+        TextButton(onPressed: _loadCoverage, child: Text(l10n.retry)),
+      ],
     );
   }
 
   Widget _buildLocationDeniedBanner(BuildContext context, AppState appState) {
     final l10n = AppLocalizations.of(context);
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.error.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.error.withValues(alpha: 0.3)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.location_off, color: AppColors.error),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      l10n.locationPermissionTitle,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.error,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      l10n.locationPermissionMessage,
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              TextButton(
-                onPressed: () => appState.openLocationSettings(),
-                child: Text(l10n.openSettings),
-              ),
-              TextButton(
-                onPressed: () =>
-                    appState.retryLocation().then((_) => _loadEta()),
-                child: Text(l10n.retry),
-              ),
-            ],
-          ),
-        ],
-      ),
+    return _noticeCard(
+      context,
+      icon: Icons.location_off,
+      color: Theme.of(context).colorScheme.error,
+      title: l10n.locationPermissionTitle,
+      message: l10n.locationPermissionMessage,
+      actions: [
+        TextButton(
+          onPressed: () => appState.openLocationSettings(),
+          child: Text(l10n.openSettings),
+        ),
+        TextButton(
+          onPressed: () => appState.retryLocation().then((_) => _loadEta()),
+          child: Text(l10n.retry),
+        ),
+      ],
     );
   }
 
@@ -1233,19 +1352,32 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
         ),
         if (covered != null) ...[
           const SizedBox(height: 8),
-          Row(
-            children: [
-              const Icon(Icons.check_circle,
-                  size: 16, color: AppColors.success),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  '${l10n.coveredBy} ${covered.payer.name} · ${l10n.youPayNothing}',
-                  maxLines: 2,
-                  style: Theme.of(context).textTheme.bodySmall,
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: AppColors.success.withValues(alpha: 0.10),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(Icons.check_circle,
+                    size: 16, color: AppColors.success),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '${l10n.coveredBy} ${covered.payer.name} · '
+                    '${l10n.youPayNothing}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: Theme.of(context).colorScheme.onSurface,
+                        ),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ],
       ],
@@ -1264,18 +1396,18 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
     final colorScheme = Theme.of(context).colorScheme;
     return Material(
       color: selected
-          ? colorScheme.surfaceContainerHighest
+          ? AppColors.accent.withValues(alpha: 0.12)
           : colorScheme.surface,
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(16),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
-        borderRadius: BorderRadius.circular(14),
         onTap: onTap,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(16),
             border: Border.all(
-              color: selected ? AppColors.primaryContainer : colorScheme.outline,
+              color: selected ? AppColors.accent : colorScheme.outline,
               width: selected ? 2 : 1,
             ),
           ),
@@ -1284,9 +1416,8 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
               Icon(
                 icon,
                 size: 20,
-                color: selected
-                    ? AppColors.primary
-                    : colorScheme.onSurfaceVariant,
+                color:
+                    selected ? AppColors.accent : colorScheme.onSurfaceVariant,
               ),
               const SizedBox(width: 8),
               Expanded(
@@ -1343,235 +1474,305 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
     final isBooking = active?.status == RequestStatus.scheduled;
     final liveRequest = isBooking ? null : active;
     final booking = isBooking ? active : null;
-    return Container(
-      padding: EdgeInsets.fromLTRB(
-        20,
-        16,
-        20,
-        MediaQuery.of(context).padding.bottom + 20,
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    return ConstrainedBox(
+      // The panel grows with its content but never swallows the map, and
+      // scrolls instead of overflowing on a short screen.
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.of(context).size.height * 0.72,
       ),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x1F000000),
-            blurRadius: 20,
-            offset: Offset(0, -4),
-          ),
-        ],
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Center(
-            child: Container(
-              width: 44,
-              height: 5,
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.outline,
-                borderRadius: BorderRadius.circular(3),
-              ),
+      child: Container(
+        decoration: BoxDecoration(
+          color: colorScheme.surface,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x1F000000),
+              blurRadius: 24,
+              offset: Offset(0, -6),
             ),
-          ),
-          const SizedBox(height: 16),
-
-          // GPS permission denial — offer "open settings" / "retry" instead of
-          // silently showing a map centred on nothing.
-          if (appState.locationPermissionDenied) ...[
-            _buildLocationDeniedBanner(context, appState),
-            const SizedBox(height: 16),
           ],
-
-          // Backend looked unreachable at launch — a warning, never a gate.
-          if (appState.apiError != null) ...[
-            _buildConnectionWarning(context, appState),
-            const SizedBox(height: 16),
-          ],
-
-          // Resume banner — shown whenever there's a live request so backing
-          // out of tracking never loses it.
-          if (liveRequest != null) ...[
-            _buildResumeBanner(context, liveRequest),
-            const SizedBox(height: 16),
-          ],
-
-          // A booking for later never stands between the customer and a truck:
-          // it sits above the untouched emergency path as a quiet card.
-          if (booking != null) ...[
-            _buildResumeBanner(context, booking, secondary: true),
-            const SizedBox(height: 16),
-          ],
-
-          // Location row (Stitch search bar / your-location).
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-            decoration: BoxDecoration(
-              color: Theme.of(context).scaffoldBackgroundColor,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: Theme.of(context).colorScheme.outline),
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  _pickupOverride != null
-                      ? Icons.location_on
-                      : Icons.my_location,
-                  color: Theme.of(context).colorScheme.onSurface,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const _SheetHandle(),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: EdgeInsets.fromLTRB(
+                  20,
+                  8,
+                  20,
+                  MediaQuery.of(context).padding.bottom + 20,
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(l10n.yourLocation,
-                          style: Theme.of(context).textTheme.bodySmall),
-                      const SizedBox(height: 2),
-                      Text(
-                        pickup != null
-                            ? (pickup.address ??
-                                '${pickup.latitude.toStringAsFixed(4)}, ${pickup.longitude.toStringAsFixed(4)}')
-                            : l10n.gettingLocation,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context)
-                            .textTheme
-                            .titleMedium
-                            ?.copyWith(fontWeight: FontWeight.w600),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // GPS permission denial — offer "open settings" / "retry"
+                    // instead of silently showing a map centred on nothing.
+                    if (appState.locationPermissionDenied) ...[
+                      _buildLocationDeniedBanner(context, appState),
+                      const SizedBox(height: 16),
+                    ],
+
+                    // Backend looked unreachable at launch — a warning, never
+                    // a gate.
+                    if (appState.apiError != null) ...[
+                      _buildConnectionWarning(context, appState),
+                      const SizedBox(height: 16),
+                    ],
+
+                    // Resume banner — shown whenever there's a live request so
+                    // backing out of tracking never loses it.
+                    if (liveRequest != null) ...[
+                      _buildResumeBanner(context, liveRequest),
+                      const SizedBox(height: 16),
+                    ],
+
+                    // A booking for later never stands between the customer
+                    // and a truck: it sits above the untouched emergency path
+                    // as a quiet card.
+                    if (booking != null) ...[
+                      _buildResumeBanner(context, booking, secondary: true),
+                      const SizedBox(height: 16),
+                    ],
+
+                    // Where the truck is being sent.
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: colorScheme.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 38,
+                            height: 38,
+                            decoration: BoxDecoration(
+                              color: AppColors.accent.withValues(alpha: 0.16),
+                              shape: BoxShape.circle,
+                            ),
+                            child: Icon(
+                              _pickupOverride != null
+                                  ? Icons.location_on
+                                  : Icons.my_location,
+                              size: 20,
+                              color: AppColors.accent,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  l10n.yourLocation,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodySmall,
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  pickup != null
+                                      ? (pickup.address ??
+                                          '${pickup.latitude.toStringAsFixed(4)}, ${pickup.longitude.toStringAsFixed(4)}')
+                                      : l10n.gettingLocation,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.titleMedium
+                                      ?.copyWith(fontWeight: FontWeight.w700),
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.refresh,
+                                color: AppColors.accent, size: 20),
+                            tooltip: l10n.useMyCurrentLocation,
+                            onPressed: () {
+                              setState(() => _pickupOverride = null);
+                              appState
+                                  .refreshLocation()
+                                  .then((_) => _loadEta());
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    // Optional refinement — never in the way of the main
+                    // button.
+                    if (liveRequest == null) ...[
+                      const SizedBox(height: 4),
+                      Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: TextButton.icon(
+                          onPressed: _adjustPin,
+                          icon: const Icon(Icons.edit_location_alt, size: 18),
+                          label: Text(l10n.adjustPin),
+                          style: TextButton.styleFrom(
+                            foregroundColor: AppColors.primary,
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                        ),
                       ),
                     ],
-                  ),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.refresh, color: AppColors.primary),
-                  onPressed: () {
-                    setState(() => _pickupOverride = null);
-                    appState.refreshLocation().then((_) => _loadEta());
-                  },
-                ),
-              ],
-            ),
-          ),
 
-          // Optional refinement — never in the way of the main button.
-          if (liveRequest == null)
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: TextButton.icon(
-                onPressed: _adjustPin,
-                icon: const Icon(Icons.edit_location_alt, size: 18),
-                label: Text(l10n.adjustPin),
-                style: TextButton.styleFrom(
-                  foregroundColor: AppColors.primary,
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  visualDensity: VisualDensity.compact,
-                ),
-              ),
-            ),
+                    // New-request UI is hidden only while a request is LIVE —
+                    // the customer resumes that one via the banner above
+                    // (never orphan a request). A booking for later leaves it
+                    // fully available.
+                    if (liveRequest == null) ...[
+                      const SizedBox(height: 16),
 
-          // New-request UI is hidden only while a request is LIVE — the
-          // customer resumes that one via the banner above (never orphan a
-          // request). A booking for later leaves it fully available.
-          if (liveRequest == null) ...[
-            const SizedBox(height: 20),
+                      // Service selector.
+                      Text(
+                        l10n.selectService,
+                        style: theme.textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 12),
+                      ServiceSelector(
+                        selected: _selectedService,
+                        onSelected: _onServiceSelected,
+                      ),
 
-            // Service selector.
-            Text(l10n.selectService,
-                style: Theme.of(context).textTheme.headlineSmall),
-            const SizedBox(height: 12),
-            ServiceSelector(
-              selected: _selectedService,
-              onSelected: _onServiceSelected,
-            ),
+                      // Who pays, in three states and never two. While the
+                      // policies are still being read, say so. When the read
+                      // FAILED, say that too and offer it again — "pay myself"
+                      // as the only thing on screen would turn a dropped
+                      // connection into a bill on a tow the customer's insurer
+                      // owes. Only once the backend has actually answered is
+                      // the choice shown, and then only to a customer who has
+                      // cover, so the one-tap dispatch is never slowed down for
+                      // everybody else. A tap during any of the three still
+                      // resolves the cover before the request is created.
+                      if (_coverageStatus == _CoverageStatus.failed) ...[
+                        const SizedBox(height: 16),
+                        _buildCoverageUnknownCard(context, l10n),
+                        // Policies from an earlier good read are still a real
+                        // answer — only the refresh failed, so the choice stays
+                        // usable.
+                        if (_coverage.isNotEmpty) ...[
+                          const SizedBox(height: 12),
+                          _buildPayerChoice(context, l10n),
+                        ],
+                      ] else if (_coverageStatus ==
+                          _CoverageStatus.loading) ...[
+                        const SizedBox(height: 16),
+                        Row(
+                          children: [
+                            SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                l10n.myInsurance,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodySmall,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ] else if (_coverage.isNotEmpty) ...[
+                        const SizedBox(height: 16),
+                        _buildPayerChoice(context, l10n),
+                      ],
 
-            // Who pays, in three states and never two. While the policies are
-            // still being read, say so. When the read FAILED, say that too and
-            // offer it again — "pay myself" as the only thing on screen would
-            // turn a dropped connection into a bill on a tow the customer's
-            // insurer owes. Only once the backend has actually answered is the
-            // choice shown, and then only to a customer who has cover, so the
-            // one-tap dispatch is never slowed down for everybody else. A tap
-            // during any of the three still resolves the cover before the
-            // request is created.
-            if (_coverageStatus == _CoverageStatus.failed) ...[
-              const SizedBox(height: 20),
-              _buildCoverageUnknownCard(context, l10n),
-              // Policies from an earlier good read are still a real answer —
-              // only the refresh failed, so the choice stays usable.
-              if (_coverage.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                _buildPayerChoice(context, l10n),
-              ],
-            ] else if (_coverageStatus == _CoverageStatus.loading) ...[
-              const SizedBox(height: 20),
-              Row(
-                children: [
-                  const SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-                  const SizedBox(width: 10),
-                  Text(
-                    l10n.myInsurance,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ],
-              ),
-            ] else if (_coverage.isNotEmpty) ...[
-              const SizedBox(height: 20),
-              _buildPayerChoice(context, l10n),
-            ],
+                      const SizedBox(height: 24),
 
-            const SizedBox(height: 20),
+                      // ONE TAP — creates the request from the fix above and
+                      // opens tracking. Nothing else stands between the
+                      // customer and a truck: a cached health result is a
+                      // warning above, never a gate here, and a real failure
+                      // comes back from the call itself with a retry.
+                      EmergencyButton(
+                        label: l10n.requestHelpNow,
+                        icon: Icons.arrow_forward,
+                        isLoading: busy,
+                        onPressed: busy ? null : _dispatchNow,
+                      ),
 
-            // ONE TAP — creates the request from the fix above and opens
-            // tracking. Nothing else stands between the customer and a truck:
-            // a cached health result is a warning above, never a gate here,
-            // and a real failure comes back from the call itself with a retry.
-            EmergencyButton(
-              label: l10n.requestHelpNow,
-              icon: Icons.arrow_forward,
-              isLoading: busy,
-              onPressed: busy ? null : _dispatchNow,
-            ),
+                      const SizedBox(height: 12),
+                      _buildStatusLine(context, l10n, busy: busy),
 
-            if (busy) ...[
-              const SizedBox(height: 10),
-              Center(
-                child: Text(
-                  l10n.requestingHelp,
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ),
-            ] else if (_etaLoaded && !_etaFailed) ...[
-              const SizedBox(height: 10),
-              Center(
-                child: Text(
-                  _nearestProviderKm != null
-                      ? '${l10n.estArrival}: ~${_etaMinutes()} ${l10n.min}'
-                      : l10n.noProvidersNearby,
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ),
-            ],
-
-            // Non-emergency path. Scheduling lives here only — it must never
-            // slow the tap above down.
-            const SizedBox(height: 4),
-            Center(
-              child: TextButton.icon(
-                onPressed: busy ? null : _bookForLater,
-                icon: const Icon(Icons.calendar_month, size: 18),
-                label: Text(l10n.bookForLater),
-                style: TextButton.styleFrom(
-                  foregroundColor:
-                      Theme.of(context).colorScheme.onSurfaceVariant,
+                      // Non-emergency path. Scheduling lives here only — it
+                      // must never slow the tap above down.
+                      Center(
+                        child: TextButton.icon(
+                          onPressed: busy ? null : _bookForLater,
+                          icon: const Icon(Icons.calendar_month, size: 18),
+                          label: Text(l10n.bookForLater),
+                          style: TextButton.styleFrom(
+                            foregroundColor: colorScheme.onSurfaceVariant,
+                            minimumSize: const Size(0, 44),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  /// The one line under the dispatch button: what is happening right now, or
+  /// how long the nearest truck is likely to be. A lookup that never answered
+  /// says nothing at all — silence beats telling a stranded customer that
+  /// nobody is coming.
+  Widget _buildStatusLine(
+    BuildContext context,
+    AppLocalizations l10n, {
+    required bool busy,
+  }) {
+    final colorScheme = Theme.of(context).colorScheme;
+    IconData? icon;
+    String? text;
+    if (busy) {
+      icon = Icons.autorenew;
+      text = l10n.requestingHelp;
+    } else if (_etaLoaded && !_etaFailed) {
+      if (_nearestProviderKm != null) {
+        icon = Icons.schedule;
+        text = '${l10n.estArrival}: ~${_etaMinutes()} ${l10n.min}';
+      } else {
+        icon = Icons.search_off;
+        text = l10n.noProvidersNearby;
+      }
+    }
+    if (text == null) return const SizedBox(height: 4);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(icon, size: 16, color: colorScheme.onSurfaceVariant),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+            ),
+          ),
         ],
       ),
     );

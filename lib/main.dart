@@ -42,16 +42,6 @@ void main() async {
     DeviceOrientation.portraitDown,
   ]);
 
-  // Set system UI overlay style
-  SystemChrome.setSystemUIOverlayStyle(
-    const SystemUiOverlayStyle(
-      statusBarColor: Colors.transparent,
-      statusBarIconBrightness: Brightness.light,
-      systemNavigationBarColor: AppColors.surface,
-      systemNavigationBarIconBrightness: Brightness.dark,
-    ),
-  );
-
   // Shared API client — used by AppState, AuthService and all feature states so
   // the JWT set after login is attached to every request from one place.
   final apiService = ApiService();
@@ -147,11 +137,45 @@ class SaaedApp extends StatelessWidget {
             darkTheme: AppTheme.darkTheme,
             themeMode: theme.mode,
 
+            // Status and navigation bars follow the resolved theme, so the
+            // full-bleed map screens (which have no AppBar to set it) keep
+            // legible system icons in both light and dark.
+            builder: (context, child) => _SystemBars(child: child),
+
             // Auth gate decides splash → dashboard (if logged in) → home.
             home: const AuthGate(),
           );
         },
       ),
+    );
+  }
+}
+
+/// Keeps the Android status and navigation bars in step with the active theme.
+///
+/// Screens that have an [AppBar] get their overlay style from [AppBarTheme];
+/// the map screens are full-bleed and have none, so this supplies the default
+/// for them and re-applies it whenever the user switches light/dark.
+class _SystemBars extends StatelessWidget {
+  final Widget? child;
+
+  const _SystemBars({this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final iconBrightness = isDark ? Brightness.light : Brightness.dark;
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: iconBrightness,
+        statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
+        systemNavigationBarColor: theme.colorScheme.surface,
+        systemNavigationBarIconBrightness: iconBrightness,
+      ),
+      child: child ?? const SizedBox.shrink(),
     );
   }
 }

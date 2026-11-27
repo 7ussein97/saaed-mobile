@@ -59,73 +59,83 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
     return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      backgroundColor: theme.scaffoldBackgroundColor,
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+          padding: const EdgeInsets.fromLTRB(24, 8, 24, 32),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Brand bar
-              Row(
-                children: [
-                  Text(
-                    l10n.appName,
-                    style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                          color: AppColors.primary,
-                          fontWeight: FontWeight.w800,
-                        ),
-                  ),
-                  const Spacer(),
-                  const LanguageSwitcher(),
-                ],
+              const Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: LanguageSwitcher(),
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 8),
 
-              // Hero badge
+              // Hero — brand panel. Deep Safety-Orange in both themes, so the
+              // wordmark always sits on the same ground.
               Container(
-                height: 180,
+                padding: const EdgeInsets.symmetric(vertical: 32),
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(20),
+                  borderRadius: BorderRadius.circular(24),
                   gradient: const LinearGradient(
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
-                    colors: [Color(0xFF2A2017), Color(0xFF4A3320)],
+                    colors: [AppColors.primaryDark, AppColors.primary],
                   ),
                 ),
-                child: Center(
-                  child: Container(
-                    width: 84,
-                    height: 84,
-                    decoration: BoxDecoration(
-                      color: AppColors.primaryContainer,
-                      shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: AppColors.primaryContainer
-                              .withValues(alpha: 0.5),
-                          blurRadius: 30,
-                        ),
-                      ],
+                child: Column(
+                  children: [
+                    Container(
+                      width: 80,
+                      height: 80,
+                      decoration: BoxDecoration(
+                        color: AppColors.accent,
+                        shape: BoxShape.circle,
+                        boxShadow: [
+                          BoxShadow(
+                            color: AppColors.accent.withValues(alpha: 0.45),
+                            blurRadius: 28,
+                            offset: const Offset(0, 8),
+                          ),
+                        ],
+                      ),
+                      child: const Icon(Icons.local_shipping,
+                          size: 40, color: Colors.white),
                     ),
-                    child: const Icon(Icons.local_shipping,
-                        size: 44, color: Colors.white),
-                  ),
+                    const SizedBox(height: 16),
+                    Text(
+                      l10n.appName,
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.headlineMedium
+                          ?.copyWith(color: Colors.white),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      l10n.appTagline,
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: Colors.white.withValues(alpha: 0.85),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 28),
+              const SizedBox(height: 32),
 
               Text(
                 l10n.enterPhoneTitle,
-                style: Theme.of(context).textTheme.displaySmall,
+                style: theme.textTheme.displaySmall,
               ),
               const SizedBox(height: 8),
               Text(
                 l10n.otpSubtitle,
-                style: Theme.of(context).textTheme.bodyMedium,
+                style: theme.textTheme.bodyMedium,
               ),
-              const SizedBox(height: 28),
+              const SizedBox(height: 24),
 
               Form(
                 key: _formKey,
@@ -134,31 +144,31 @@ class _LoginScreenState extends State<LoginScreen> {
                   children: [
                     Text(
                       l10n.phoneNumber.toUpperCase(),
-                      style: Theme.of(context)
-                          .textTheme
-                          .bodySmall
-                          ?.copyWith(fontWeight: FontWeight.w700),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.8,
+                        color: colorScheme.onSurfaceVariant,
+                      ),
                     ),
                     const SizedBox(height: 8),
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Container(
                           height: 56,
-                          padding:
-                              const EdgeInsets.symmetric(horizontal: 16),
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
-                            color: Theme.of(context).colorScheme.surface,
+                            color: colorScheme.surfaceContainerHighest,
                             borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                                color: Theme.of(context).colorScheme.outline),
+                            border: Border.all(color: colorScheme.outline),
                           ),
                           child: Text(
                             '+968',
                             style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.w700,
-                              color: Theme.of(context).colorScheme.onSurface,
+                              color: colorScheme.onSurface,
                             ),
                           ),
                         ),
@@ -167,8 +177,12 @@ class _LoginScreenState extends State<LoginScreen> {
                           child: TextFormField(
                             controller: _phoneController,
                             keyboardType: TextInputType.phone,
-                            style: const TextStyle(
-                                fontSize: 18, letterSpacing: 1),
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: 1,
+                              color: colorScheme.onSurface,
+                            ),
                             decoration: const InputDecoration(
                               hintText: '9XXX XXXX',
                             ),
@@ -187,39 +201,74 @@ class _LoginScreenState extends State<LoginScreen> {
                       ],
                     ),
                     if (_error != null) ...[
-                      const SizedBox(height: 12),
-                      Text(_error!,
-                          style: const TextStyle(color: AppColors.error)),
+                      const SizedBox(height: 16),
+                      _ErrorNotice(message: _error!),
                     ],
                     const SizedBox(height: 24),
-                    SizedBox(
-                      height: 56,
-                      child: ElevatedButton.icon(
-                        onPressed: _isLoading ? null : _continue,
-                        icon: _isLoading
-                            ? const SizedBox(
-                                width: 22,
-                                height: 22,
-                                child: CircularProgressIndicator(
-                                    color: Colors.white, strokeWidth: 2),
-                              )
-                            : const Icon(Icons.arrow_forward),
-                        label: Text(l10n.sendOtp),
-                      ),
+                    ElevatedButton.icon(
+                      onPressed: _isLoading ? null : _continue,
+                      icon: _isLoading
+                          ? SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(
+                                color: colorScheme.onPrimary,
+                                strokeWidth: 2,
+                              ),
+                            )
+                          : const Icon(Icons.arrow_forward, size: 20),
+                      label: Text(l10n.sendOtp),
                     ),
                   ],
                 ),
               ),
 
-              const SizedBox(height: 20),
+              const SizedBox(height: 24),
               Text(
                 l10n.termsAgree,
                 textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodySmall,
+                style: theme.textTheme.bodySmall,
               ),
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Inline failure notice. Deliberate rather than a bare red line: an icon, the
+/// sentence, and the same rounded language as the field above it.
+class _ErrorNotice extends StatelessWidget {
+  final String message;
+
+  const _ErrorNotice({required this.message});
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: colorScheme.error.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: colorScheme.error.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.error_outline, size: 18, color: colorScheme.error),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              message,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: colorScheme.onSurface,
+                    fontWeight: FontWeight.w600,
+                  ),
+            ),
+          ),
+        ],
       ),
     );
   }

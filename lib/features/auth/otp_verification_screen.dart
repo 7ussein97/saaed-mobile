@@ -98,134 +98,216 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
     return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      backgroundColor: theme.scaffoldBackgroundColor,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
-        foregroundColor: Theme.of(context).colorScheme.onSurface,
+        foregroundColor: colorScheme.onSurface,
       ),
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
+          padding: const EdgeInsets.fromLTRB(24, 8, 24, 32),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const SizedBox(height: 8),
-              Container(
-                width: 72,
-                height: 72,
-                decoration: const BoxDecoration(
-                  color: AppColors.primary,
-                  shape: BoxShape.circle,
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Container(
+                  width: 72,
+                  height: 72,
+                  decoration: BoxDecoration(
+                    color: AppColors.accent,
+                    shape: BoxShape.circle,
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppColors.accent.withValues(alpha: 0.35),
+                        blurRadius: 24,
+                        offset: const Offset(0, 8),
+                      ),
+                    ],
+                  ),
+                  child: const Icon(Icons.sms, color: Colors.white, size: 34),
                 ),
-                child: const Icon(Icons.sms, color: Colors.white, size: 36),
               ),
               const SizedBox(height: 24),
               Text(
                 l10n.verifyPhone,
-                style: Theme.of(context)
-                    .textTheme
-                    .headlineSmall
-                    ?.copyWith(fontWeight: FontWeight.w700),
+                style: theme.textTheme.displaySmall,
               ),
               const SizedBox(height: 8),
               Text(
-                '${l10n.otpSentTo} ${widget.phoneNumber}',
-                style: Theme.of(context)
-                    .textTheme
-                    .bodyMedium
-                    ?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant),
+                l10n.otpSentTo,
+                style: theme.textTheme.bodyMedium,
               ),
-              const SizedBox(height: 32),
+              const SizedBox(height: 4),
+              Text(
+                widget.phoneNumber,
+                // Digits read left-to-right whatever the UI language is.
+                textDirection: TextDirection.ltr,
+                textAlign: TextAlign.start,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.5,
+                ),
+              ),
+              const SizedBox(height: 24),
 
               // Dev hint (development only)
-              if (_devCode != null)
+              if (_devCode != null) ...[
                 Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(12),
-                  margin: const EdgeInsets.only(bottom: 16),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                   decoration: BoxDecoration(
-                    color: AppColors.info.withValues(alpha: 0.1),
+                    color: colorScheme.tertiary.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                        color: colorScheme.tertiary.withValues(alpha: 0.3)),
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.info_outline,
-                          color: AppColors.info, size: 18),
-                      const SizedBox(width: 8),
-                      Text(l10n.devCodeHint,
-                          style: const TextStyle(color: AppColors.info)),
+                      Icon(Icons.info_outline,
+                          color: colorScheme.tertiary, size: 18),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          l10n.devCodeHint,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colorScheme.onSurface,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
                     ],
                   ),
                 ),
+                const SizedBox(height: 16),
+              ],
 
-              // Code field
+              // Code field — four big digits, centred. The extra start padding
+              // offsets the trailing gap `letterSpacing` leaves after the last
+              // digit, so the code sits optically centred.
               TextField(
                 controller: _codeController,
                 keyboardType: TextInputType.number,
                 textAlign: TextAlign.center,
                 maxLength: 4,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 32,
                   fontWeight: FontWeight.w700,
                   letterSpacing: 16,
+                  color: colorScheme.onSurface,
                 ),
                 inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                 decoration: InputDecoration(
                   counterText: '',
                   hintText: '••••',
+                  hintStyle: TextStyle(
+                    fontSize: 32,
+                    letterSpacing: 16,
+                    color: colorScheme.onSurfaceVariant.withValues(alpha: 0.4),
+                  ),
                   filled: true,
-                  fillColor: Theme.of(context).colorScheme.surface,
+                  fillColor: colorScheme.surface,
+                  contentPadding: const EdgeInsets.fromLTRB(16, 18, 0, 18),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(16),
+                    borderSide: BorderSide(color: colorScheme.outline),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    borderSide: BorderSide(color: colorScheme.outline),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    borderSide:
+                        const BorderSide(color: AppColors.accent, width: 2),
                   ),
                 ),
                 onSubmitted: (_) => _verify(),
               ),
 
               if (_error != null) ...[
-                const SizedBox(height: 12),
-                Text(_error!, style: const TextStyle(color: AppColors.error)),
+                const SizedBox(height: 16),
+                _ErrorNotice(message: _error!),
               ],
 
               const SizedBox(height: 24),
 
-              SizedBox(
-                height: 56,
-                child: ElevatedButton(
-                  onPressed: _isVerifying ? null : _verify,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.accent,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                  ),
-                  child: _isVerifying
-                      ? const SizedBox(
-                          width: 22,
-                          height: 22,
-                          child: CircularProgressIndicator(
-                              color: Colors.white, strokeWidth: 2),
-                        )
-                      : Text(l10n.verify,
-                          style: const TextStyle(
-                              fontSize: 16, fontWeight: FontWeight.w600)),
-                ),
+              ElevatedButton(
+                onPressed: _isVerifying ? null : _verify,
+                child: _isVerifying
+                    ? SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          color: colorScheme.onPrimary,
+                          strokeWidth: 2,
+                        ),
+                      )
+                    : Text(l10n.verify),
               ),
 
-              const SizedBox(height: 16),
+              const SizedBox(height: 8),
               Center(
-                child: TextButton(
+                child: TextButton.icon(
                   onPressed: _isSending ? null : _sendCode,
-                  child: Text(_isSending ? l10n.sendingCode : l10n.resendCode),
+                  icon: _isSending
+                      ? SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: colorScheme.onSurfaceVariant,
+                          ),
+                        )
+                      : const Icon(Icons.refresh, size: 18),
+                  label:
+                      Text(_isSending ? l10n.sendingCode : l10n.resendCode),
+                  style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
                 ),
               ),
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Inline failure notice — same language as the one on the login screen.
+class _ErrorNotice extends StatelessWidget {
+  final String message;
+
+  const _ErrorNotice({required this.message});
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: colorScheme.error.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: colorScheme.error.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.error_outline, size: 18, color: colorScheme.error),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              message,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: colorScheme.onSurface,
+                    fontWeight: FontWeight.w600,
+                  ),
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -11,6 +11,7 @@ import '../../../core/l10n/app_localizations.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../data/models/models.dart';
 import '../../../shared/providers/providers.dart';
+import '../../../shared/widgets/app_map.dart';
 
 /// Screen for selecting a location with a fixed center pin.
 /// The selection follows the map camera center; the address is reverse
@@ -212,7 +213,6 @@ class _LocationPickerScreenState extends State<LocationPickerScreen>
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
     final pinColor =
         widget.isDropoff ? AppColors.destinationMarker : AppColors.accent;
 
@@ -229,6 +229,7 @@ class _LocationPickerScreenState extends State<LocationPickerScreen>
                   initialZoom: 15,
                   minZoom: AppConstants.minZoom,
                   maxZoom: AppConstants.maxZoom,
+                  backgroundColor: theme.colorScheme.surfaceContainerHighest,
                   onMapReady: () {
                     _mapReady = true;
                     _commitCenter();
@@ -238,15 +239,8 @@ class _LocationPickerScreenState extends State<LocationPickerScreen>
                     flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
                   ),
                 ),
-                children: [
-                  TileLayer(
-                    urlTemplate: isDark
-                        ? AppConstants.cartoDarkTileUrl
-                        : MapTileUrls.cartoLight,
-                    userAgentPackageName: 'com.saaed.app',
-                    maxZoom: 19,
-                    retinaMode: isDark && RetinaMode.isHighDensity(context),
-                  ),
+                children: const [
+                  OsmTileLayer(),
                 ],
               ),
 
@@ -313,6 +307,14 @@ class _LocationPickerScreenState extends State<LocationPickerScreen>
                     onPressed: () => Navigator.of(context).pop(),
                   ),
                 ),
+              ),
+
+              // OpenStreetMap credit — the bottom panel owns the lower half of
+              // the screen, so the credit sits opposite the back button.
+              Positioned(
+                top: MediaQuery.of(context).padding.top + 30,
+                right: 16,
+                child: const OsmAttribution(),
               ),
 
               // Bottom panel

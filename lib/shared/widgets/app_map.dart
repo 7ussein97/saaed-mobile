@@ -3,11 +3,91 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/l10n/app_localizations.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/services/routing_service.dart';
 import '../../data/models/models.dart';
+
+/// Colour matrix that turns the standard (light) OpenStreetMap raster tiles
+/// into a dark basemap: an inversion combined with a 180° hue rotation, so
+/// water stays blue and parkland stays green instead of flipping to their
+/// complements, then lightly desaturated and cooled towards the navy of the
+/// dark theme. Land lands around #1E1E21, water #22465D and labels invert to a
+/// bright #BDCCE6 with dark halos, which keeps street names readable.
+const ColorFilter _darkTileFilter = ColorFilter.matrix(<double>[
+  0.4124, -1.1560, -0.1164, 0, 233.3, //
+  -0.3684, -0.4271, -0.1245, 0, 250.6, //
+  -0.4084, -1.3711, 0.7595, 0, 282.1, //
+  0, 0, 0, 1, 0, //
+]);
+
+/// Standard OpenStreetMap raster tiles.
+///
+/// OpenStreetMap publishes no dark tile server, so the dark theme renders the
+/// same tiles through [_darkTileFilter]. Only the tiles are filtered —
+/// markers, route polylines and overlays are drawn in layers above it and keep
+/// their brand colours.
+class OsmTileLayer extends StatelessWidget {
+  const OsmTileLayer({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final tiles = TileLayer(
+      urlTemplate: MapTileUrls.osmStandard,
+      userAgentPackageName: AppConstants.packageIdentifier,
+      maxZoom: AppConstants.maxZoom,
+    );
+
+    if (Theme.of(context).brightness != Brightness.dark) return tiles;
+    return ColorFiltered(colorFilter: _darkTileFilter, child: tiles);
+  }
+}
+
+/// Attribution required by the OpenStreetMap tile usage policy.
+///
+/// Kept permanently visible — it is a licence condition, not decoration — and
+/// opens the OpenStreetMap copyright page when tapped. Call sites position it
+/// clear of any sheet that overlays the map.
+class OsmAttribution extends StatelessWidget {
+  const OsmAttribution({super.key});
+
+  Future<void> _openLicence() async {
+    try {
+      await launchUrl(
+        Uri.parse(AppConstants.osmCopyrightUrl),
+        mode: LaunchMode.externalApplication,
+      );
+    } catch (_) {/* ignore — the credit itself stays on screen */}
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return GestureDetector(
+      onTap: _openLicence,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: theme.colorScheme.surface.withValues(alpha: 0.78),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Text(
+          '© OpenStreetMap contributors',
+          textDirection: TextDirection.ltr,
+          style: TextStyle(
+            fontSize: 10,
+            height: 1.2,
+            fontWeight: FontWeight.w500,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 /// Reusable map widget using OpenStreetMap (free).
 ///
@@ -18,7 +98,7 @@ import '../../data/models/models.dart';
 /// - Pickup and drop-off markers
 /// - OSRM route polyline with distance/ETA card and auto fit-bounds
 /// - Animated camera moves
-/// - Dark map tiles when the app theme is dark
+/// - Colour-filtered OpenStreetMap tiles when the app theme is dark
 class AppMap extends StatefulWidget {
   final LocationModel? userLocation;
   final LocationModel? providerLocation;
@@ -55,6 +135,12 @@ class AppMap extends StatefulWidget {
   /// location updates (used on the customer tracking screen).
   final bool followProvider;
 
+  /// Moves the OpenStreetMap credit to the top of the map, clear of the
+  /// screen's own top bar. The credit has to stay visible — it is a licence
+  /// condition — so screens that stack a panel over the bottom of the map set
+  /// this rather than letting the panel bury it.
+  final bool attributionOnTop;
+
   const AppMap({
     super.key,
     this.userLocation,
@@ -79,6 +165,7 @@ class AppMap extends StatefulWidget {
     this.onExpandedChanged,
     this.initiallyExpanded = true,
     this.followProvider = false,
+    this.attributionOnTop = false,
   });
 
   @override
@@ -351,7 +438,6 @@ class _AppMapState extends State<AppMap> with TickerProviderStateMixin {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
     final routeStartPoint = _routeStart?.toLatLng();
     final routeEndPoint = _routeEnd?.toLatLng();
 
@@ -364,6 +450,7 @@ class _AppMapState extends State<AppMap> with TickerProviderStateMixin {
         initialZoom: widget.initialZoom,
         minZoom: AppConstants.minZoom,
         maxZoom: AppConstants.maxZoom,
+        backgroundColor: theme.colorScheme.surfaceContainerHighest,
         onMapReady: () {
           _mapReady = true;
           if (_lastRouteKey != null) _maybeFitRoute(_lastRouteKey!);
@@ -385,14 +472,8 @@ class _AppMapState extends State<AppMap> with TickerProviderStateMixin {
         ),
       ),
       children: [
-        // Map tiles layer — dark tiles when the theme is dark
-        TileLayer(
-          urlTemplate:
-              isDark ? AppConstants.cartoDarkTileUrl : MapTileUrls.cartoLight,
-          userAgentPackageName: 'com.saaed.app',
-          maxZoom: 19,
-          retinaMode: isDark && RetinaMode.isHighDensity(context),
-        ),
+        // Map tiles layer — OpenStreetMap, colour-filtered in the dark theme
+        const OsmTileLayer(),
 
         // Navigation route line — Google-Maps-style double polyline
         // (white outer border + bold blue inner).
@@ -434,6 +515,21 @@ class _AppMapState extends State<AppMap> with TickerProviderStateMixin {
         ),
       ],
     ),
+
+    // OpenStreetMap credit — required by the OSM tile usage policy, so it is
+    // placed where the screen's own overlays cannot cover it.
+    if (widget.attributionOnTop)
+      PositionedDirectional(
+        top: MediaQuery.of(context).padding.top + 64,
+        end: 8,
+        child: const OsmAttribution(),
+      )
+    else
+      const PositionedDirectional(
+        start: 8,
+        bottom: 8,
+        child: OsmAttribution(),
+      ),
 
     // Route info overlay
     if (widget.showRouteInfo && _routeInfo != null)

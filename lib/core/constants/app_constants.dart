@@ -8,9 +8,15 @@ class AppConstants {
   static const String appName = 'Saaed';
   static const String appTagline = 'Emergency Towing Service';
 
+  /// Android application id. Sent to the OpenStreetMap tile servers as the
+  /// identifying part of the User-Agent, which their usage policy requires.
+  static const String packageIdentifier = 'om.frontech.saaed';
+
   // Map Configuration
   static const double defaultZoom = 14.0;
-  static const double maxZoom = 18.0;
+
+  /// Deepest zoom the standard OpenStreetMap raster tiles are rendered at.
+  static const double maxZoom = 19.0;
   static const double minZoom = 5.0;
 
   /// Fallback map center (Muscat) — used ONLY as a map-center default when no
@@ -22,9 +28,9 @@ class AppConstants {
         timestamp: DateTime.now(),
       );
 
-  /// Dark-mode map tiles (Carto), used when the theme brightness is dark.
-  static const String cartoDarkTileUrl =
-      'https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
+  /// OpenStreetMap licence page, opened from the map attribution.
+  static const String osmCopyrightUrl =
+      'https://www.openstreetmap.org/copyright';
 
   // Service Configuration
   static const double defaultServiceRadiusKm = 20.0;
@@ -45,14 +51,14 @@ class AppConstants {
   static const Duration mapAnimationDuration = Duration(milliseconds: 500);
 }
 
-/// OpenStreetMap tile server URLs
+/// Tile server URLs.
+///
+/// Only the standard OpenStreetMap raster tiles are used: free, no account and
+/// no API key. There is no official OSM dark tile server, so the dark theme
+/// renders these same tiles through a colour filter — see `OsmTileLayer`.
 class MapTileUrls {
   MapTileUrls._();
 
-  // Standard OSM tiles (free, no API key required)
-  static const String osmStandard = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-
-  // CartoDB tiles (free, nicer styling)
-  static const String cartoLight = 'https://a.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png';
-  static const String cartoDark = AppConstants.cartoDarkTileUrl;
+  static const String osmStandard =
+      'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 }

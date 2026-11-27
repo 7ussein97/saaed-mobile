@@ -96,6 +96,7 @@ class _ActiveJobScreenState extends State<ActiveJobScreen> {
                 minimizable: true,
                 initiallyExpanded: false,
                 onExpandedChanged: (e) => setState(() => _mapExpanded = e),
+                attributionOnTop: true,
               ),
 
               // Top bar

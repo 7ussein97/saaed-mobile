@@ -24,104 +24,73 @@ class HomeScreen extends StatelessWidget {
       body: Consumer<AppState>(
         builder: (context, appState, _) {
           if (appState.isLoading) {
-            return const Center(
-              child: CircularProgressIndicator(color: AppColors.primary),
-            );
+            return const Center(child: CircularProgressIndicator());
           }
 
           return SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Column(
-                children: [
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Text(
-                        l10n.appName,
-                        style: Theme.of(context)
-                            .textTheme
-                            .headlineMedium
-                            ?.copyWith(
-                              color: AppColors.primary,
-                              fontWeight: FontWeight.w800,
-                            ),
-                      ),
-                      const Spacer(),
-                      const LanguageSwitcher(),
-                    ],
+            child: LayoutBuilder(
+              builder: (context, constraints) => SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    // Minus the vertical padding, so the column fills the
+                    // viewport exactly and the spacers have real room.
+                    minHeight:
+                        (constraints.maxHeight - 32).clamp(0, double.infinity),
                   ),
+                  child: IntrinsicHeight(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Align(
+                          alignment: AlignmentDirectional.centerEnd,
+                          child: LanguageSwitcher(),
+                        ),
 
-                  const Spacer(flex: 2),
+                        const Spacer(flex: 2),
 
-                  // Brand badge
-                  Container(
-                    width: 96,
-                    height: 96,
-                    decoration: BoxDecoration(
-                      color: AppColors.primaryContainer,
-                      shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: AppColors.primaryContainer
-                              .withValues(alpha: 0.4),
-                          blurRadius: 30,
-                          offset: const Offset(0, 10),
+                        _BrandMark(l10n: l10n),
+
+                        const Spacer(flex: 3),
+
+                        _HelpCard(
+                          title: l10n.iNeedHelp,
+                          subtitle: l10n.requestTowingService,
+                          onTap: () {
+                            context
+                                .read<AuthService>()
+                                .setRole(AppRole.requester);
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (context) =>
+                                    const RequesterHomeScreen(),
+                              ),
+                            );
+                          },
+                        ),
+
+                        const Spacer(flex: 2),
+
+                        // Quiet secondary action — the provider side is a
+                        // separate job, not an equal half of the first screen.
+                        TextButton(
+                          onPressed: () => _goProvider(context),
+                          style: TextButton.styleFrom(
+                            foregroundColor:
+                                Theme.of(context).colorScheme.onSurfaceVariant,
+                            minimumSize: const Size(0, 48),
+                          ),
+                          child: Text(
+                            context.read<AuthService>().hasProviderProfile
+                                ? l10n.imAProvider
+                                : l10n.becomeAProvider,
+                            textAlign: TextAlign.center,
+                          ),
                         ),
                       ],
                     ),
-                    child: const Icon(Icons.local_shipping,
-                        size: 48, color: Colors.white),
                   ),
-                  const SizedBox(height: 20),
-                  Text(l10n.appName,
-                      style: Theme.of(context).textTheme.displayLarge),
-                  const SizedBox(height: 4),
-                  Text(
-                    l10n.appTagline,
-                    style: Theme.of(context).textTheme.bodyMedium,
-                  ),
-
-                  const Spacer(flex: 3),
-
-                  _RoleCard(
-                    icon: Icons.sos_rounded,
-                    title: l10n.iNeedHelp,
-                    subtitle: l10n.requestTowingService,
-                    filled: true,
-                    onTap: () {
-                      context.read<AuthService>().setRole(AppRole.requester);
-                      Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (context) => const RequesterHomeScreen(),
-                        ),
-                      );
-                    },
-                  ),
-
-                  const Spacer(flex: 2),
-
-                  Text(
-                    l10n.emergencyService,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-
-                  // Quiet secondary action — the provider side is a separate
-                  // job, not an equal half of the first screen.
-                  TextButton(
-                    onPressed: () => _goProvider(context),
-                    style: TextButton.styleFrom(
-                      foregroundColor:
-                          Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-                    child: Text(
-                      context.read<AuthService>().hasProviderProfile
-                          ? l10n.imAProvider
-                          : l10n.becomeAProvider,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                ],
+                ),
               ),
             ),
           );
@@ -149,55 +118,116 @@ class HomeScreen extends StatelessWidget {
   }
 }
 
-/// Role-selection card. [filled] = the primary Safety-Orange card; otherwise a
-/// white card with a Deep-Navy outline.
-class _RoleCard extends StatelessWidget {
-  final IconData icon;
+/// Badge, wordmark, tagline and the round-the-clock reassurance, as one block
+/// so the screen reads top-to-bottom: who we are → what you tap.
+class _BrandMark extends StatelessWidget {
+  final AppLocalizations l10n;
+
+  const _BrandMark({required this.l10n});
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Column(
+      children: [
+        Container(
+          width: 96,
+          height: 96,
+          decoration: BoxDecoration(
+            color: AppColors.accent,
+            shape: BoxShape.circle,
+            boxShadow: [
+              BoxShadow(
+                color: AppColors.accent.withValues(alpha: 0.35),
+                blurRadius: 32,
+                offset: const Offset(0, 12),
+              ),
+            ],
+          ),
+          child: const Icon(Icons.local_shipping,
+              size: 46, color: Colors.white),
+        ),
+        const SizedBox(height: 24),
+        Text(
+          l10n.appName,
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.displayLarge,
+        ),
+        const SizedBox(height: 8),
+        Text(
+          l10n.appTagline,
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                color: colorScheme.onSurfaceVariant,
+              ),
+        ),
+        const SizedBox(height: 16),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          decoration: BoxDecoration(
+            color: colorScheme.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(100),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 8,
+                height: 8,
+                decoration: const BoxDecoration(
+                  color: AppColors.success,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                l10n.emergencyService,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: colorScheme.onSurface,
+                    ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The single primary action on the screen: a filled Safety-Orange card.
+class _HelpCard extends StatelessWidget {
   final String title;
   final String subtitle;
-  final bool filled;
   final VoidCallback onTap;
 
-  const _RoleCard({
-    required this.icon,
+  const _HelpCard({
     required this.title,
     required this.subtitle,
-    required this.filled,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final fg = filled ? Colors.white : colorScheme.onSurface;
     return Material(
-      color: filled ? AppColors.primary : colorScheme.surface,
-      borderRadius: BorderRadius.circular(16),
+      color: AppColors.primary,
+      borderRadius: BorderRadius.circular(20),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
-        borderRadius: BorderRadius.circular(16),
         onTap: onTap,
-        child: Container(
-          width: double.infinity,
+        child: Padding(
           padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            border: filled
-                ? null
-                : Border.all(color: AppColors.navy, width: 1.5),
-          ),
           child: Row(
             children: [
               Container(
-                width: 52,
-                height: 52,
+                width: 56,
+                height: 56,
                 decoration: BoxDecoration(
-                  color: filled
-                      ? Colors.white.withValues(alpha: 0.2)
-                      : colorScheme.surfaceContainerHighest,
+                  color: Colors.white.withValues(alpha: 0.18),
                   shape: BoxShape.circle,
                 ),
-                child: Icon(icon,
-                    size: 26, color: filled ? Colors.white : AppColors.primary),
+                child: const Icon(Icons.sos_rounded,
+                    size: 28, color: Colors.white),
               ),
               const SizedBox(width: 16),
               Expanded(
@@ -209,24 +239,21 @@ class _RoleCard extends StatelessWidget {
                       style: Theme.of(context)
                           .textTheme
                           .titleLarge
-                          ?.copyWith(color: fg),
+                          ?.copyWith(color: Colors.white),
                     ),
                     const SizedBox(height: 4),
                     Text(
                       subtitle,
                       style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: filled
-                              ? Colors.white.withValues(alpha: 0.85)
-                              : colorScheme.onSurfaceVariant),
+                            color: Colors.white.withValues(alpha: 0.88),
+                          ),
                     ),
                   ],
                 ),
               ),
-              Icon(Icons.arrow_forward_ios,
-                  size: 16,
-                  color: filled
-                      ? Colors.white.withValues(alpha: 0.7)
-                      : colorScheme.onSurfaceVariant),
+              const SizedBox(width: 8),
+              Icon(Icons.chevron_right,
+                  size: 24, color: Colors.white.withValues(alpha: 0.75)),
             ],
           ),
         ),
