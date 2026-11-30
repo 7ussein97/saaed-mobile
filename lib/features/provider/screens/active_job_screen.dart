@@ -75,7 +75,9 @@ class _ActiveJobScreenState extends State<ActiveJobScreen> {
               // to the drop-off). The driver's marker follows their live GPS;
               // the route is genuine OSRM road geometry.
               AppMap(
-                userLocation: job.pickupLocation,
+                // The customer's vehicle, not the driver's own position: it
+                // gets the car pin, and the driver is the truck marker.
+                pickupLocation: job.pickupLocation,
                 providerLocation: providerState.currentProvider?.currentLocation,
                 dropoffLocation: job.dropoffLocation,
                 routeStart: providerState.currentProvider?.currentLocation,
@@ -83,7 +85,8 @@ class _ActiveJobScreenState extends State<ActiveJobScreen> {
                         job.dropoffLocation != null
                     ? job.dropoffLocation
                     : job.pickupLocation,
-                showUserMarker: true,
+                showUserMarker: false,
+                showPickupMarker: true,
                 showProviderMarker: true,
                 showRoute: job.status == RequestStatus.accepted ||
                     job.status == RequestStatus.arrived ||
@@ -135,42 +138,56 @@ class _ActiveJobScreenState extends State<ActiveJobScreen> {
         job.status == RequestStatus.inProgress;
     return Row(
       children: [
-        // Status badge
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          decoration: BoxDecoration(
-            color: colorScheme.surface,
-            borderRadius: BorderRadius.circular(20),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.1),
-                blurRadius: 10,
-                offset: const Offset(0, 4),
+        // Status badge. It yields to the buttons beside it rather than pushing
+        // them off a narrow screen — the status is also spelled out in the
+        // panel below, the buttons exist nowhere else.
+        Expanded(
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              decoration: BoxDecoration(
+                color: colorScheme.surface,
+                borderRadius: BorderRadius.circular(20),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.1),
+                    blurRadius: 10,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
               ),
-            ],
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 10,
-                height: 10,
-                decoration: BoxDecoration(
-                  color: statusTone(context, job.status),
-                  shape: BoxShape.circle,
-                ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 10,
+                    height: 10,
+                    decoration: BoxDecoration(
+                      color: statusTone(context, job.status),
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      job.status.labelFor(l10n),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(width: 8),
-              Text(
-                job.status.labelFor(l10n),
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
+            ),
           ),
         ),
-        const Spacer(),
+        const SizedBox(width: 12),
+        const LanguageSwitcher(),
+        const SizedBox(width: 12),
         // Chat with the customer
         if (chatOpen) ...[
           Container(

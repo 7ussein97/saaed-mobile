@@ -61,17 +61,55 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
   /// put with both choices open so the customer can pick again.
   bool _coverageChoiceFailed = false;
 
+  /// The phone's own GPS, followed for as long as this screen is up.
+  ///
+  /// [AppState.currentLocation] is otherwise only refreshed from the home
+  /// screen, so by the time the customer is waiting here it is the fix taken
+  /// when the request was raised — the car, not him. He is told to leave the
+  /// vehicle and stand clear of traffic, which is exactly when the two part
+  /// company and the screen has to show both.
+  StreamSubscription<LocationModel>? _deviceLocationSub;
+
+  /// A handful of metres is GPS noise rather than a walk: below this the phone
+  /// and the vehicle are the same place, and saying otherwise would read as
+  /// the app having lost one of them.
+  static const double _awayFromVehicleThresholdKm = 0.05;
+
   @override
   void initState() {
     super.initState();
     // Ensure polling is started when screen opens
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       context.read<RequesterState>().ensurePolling();
+      _followDevicePosition();
     });
   }
 
   @override
+  void dispose() {
+    _deviceLocationSub?.cancel();
+    super.dispose();
+  }
+
+  /// Every fix goes back into [AppState] instead of being held here, so the
+  /// customer's position stays a single value the whole app reads.
+  void _followDevicePosition() {
+    final appState = context.read<AppState>();
+    _deviceLocationSub = appState.locationService.watchLocation().listen(
+      appState.updateLocation,
+      // No permission, or the fix dropped: the dot stops being drawn and
+      // nothing else on the screen depends on it.
+      onError: (Object e) => debugPrint('device position unavailable: $e'),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
+    // Where the phone is right now — deliberately not the pickup. The pickup
+    // is where the car gave up; this is where its owner is standing.
+    final myLocation = context.watch<AppState>().currentLocation;
+
     return Consumer<RequesterState>(
       builder: (context, requesterState, _) {
         final request = requesterState.currentRequest;
@@ -134,10 +172,22 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
                 bottom:
                     _mapExpanded ? 0 : MediaQuery.of(context).size.height * 0.55,
                 child: AppMap(
-                  userLocation: requesterState.userLocation,
+                  // RequesterState.userLocation *is* the pickup point, so it
+                  // belongs under the car pin rather than under the "you are
+                  // here" dot — a slate dot on a grey map said nothing about
+                  // where the broken-down vehicle was.
+                  pickupLocation:
+                      request?.pickupLocation ?? requesterState.userLocation,
+                  // The customer himself, under the "you are here" dot, kept
+                  // apart from the car pin above: on a highway he is meant to
+                  // be standing well clear of the vehicle. Null until there is
+                  // a fix, and AppMap then draws nothing rather than putting
+                  // him at 0,0.
+                  userLocation: myLocation,
                   providerLocation: provider?.currentLocation,
                   dropoffLocation: request?.dropoffLocation,
                   showUserMarker: true,
+                  showPickupMarker: true,
                   showProviderMarker: provider != null,
                   routeStart: routeStart,
                   routeEnd: routeEnd,
@@ -177,7 +227,8 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
                         .clamp(0, double.infinity),
                   ),
                   child: SingleChildScrollView(
-                    child: _buildSheet(context, requesterState),
+                    child: _buildSheet(context, requesterState,
+                        myLocation: myLocation),
                   ),
                 ),
               ),
@@ -203,6 +254,8 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
           onPressed: () => _showCancelConfirmation(context, state),
         ),
         const Spacer(),
+        const LanguageSwitcher(),
+        const SizedBox(width: 8),
         _RoundIconButton(
           icon: Icons.refresh,
           tooltip: l10n.refreshStatus,
@@ -215,7 +268,11 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
 
   // ==================== PANEL ====================
 
-  Widget _buildSheet(BuildContext context, RequesterState state) {
+  Widget _buildSheet(
+    BuildContext context,
+    RequesterState state, {
+    required LocationModel? myLocation,
+  }) {
     final l10n = AppLocalizations.of(context);
     final colorScheme = Theme.of(context).colorScheme;
     final request = state.currentRequest;
@@ -243,6 +300,7 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
         status == RequestStatus.pending;
     final deciding = status == RequestStatus.awaitingCustomer;
     final note = request == null ? null : _statusNote(l10n, request);
+    final awayNote = _awayFromVehicleNote(l10n, request, myLocation);
     final footer =
         request == null ? null : _buildFooterActions(context, state, request);
 
@@ -362,6 +420,14 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
           if (note != null) ...[
             const SizedBox(height: 14),
             _buildStatusNote(context, note),
+          ],
+
+          // Two marks sit on the map once the customer has walked clear of the
+          // car. Naming the gap is what keeps him from reading them as one, or
+          // as the app having put his vehicle in the wrong place.
+          if (awayNote != null) ...[
+            const SizedBox(height: 14),
+            _buildStatusNote(context, awayNote, icon: Icons.directions_walk),
           ],
 
           if (state.errorMessage != null) ...[
@@ -985,12 +1051,48 @@ class _RequestTrackingScreenState extends State<RequestTrackingScreen> {
         : null;
   }
 
-  Widget _buildStatusNote(BuildContext context, String note) {
+  /// How far the customer is standing from his own vehicle, in words — and
+  /// only while he is still waiting beside it. Once the truck is towing the
+  /// car away the gap is the job doing its work, not a safety step worth
+  /// naming, and once the trip is over there is nothing to stand clear of.
+  String? _awayFromVehicleNote(
+    AppLocalizations l10n,
+    TowRequestModel? request,
+    LocationModel? myLocation,
+  ) {
+    if (request == null || myLocation == null) return null;
+    switch (request.status) {
+      case RequestStatus.scheduled:
+      case RequestStatus.searching:
+      case RequestStatus.pending:
+      case RequestStatus.awaitingCustomer:
+      case RequestStatus.accepted:
+      case RequestStatus.arrived:
+        break;
+      case RequestStatus.inProgress:
+      case RequestStatus.completed:
+      case RequestStatus.cancelled:
+        return null;
+    }
+
+    final km = request.pickupLocation.distanceTo(myLocation);
+    if (km < _awayFromVehicleThresholdKm) return null;
+    // Metres while he is within walking reach of the car — "0.1 km" is a
+    // worse answer to "how far did I get?" than "120 m".
+    return l10n.awayFromVehicle(
+      km < 1
+          ? '${(km * 1000).round()} ${l10n.metersShort}'
+          : '${km.toStringAsFixed(1)} ${l10n.km}',
+    );
+  }
+
+  Widget _buildStatusNote(BuildContext context, String note,
+      {IconData icon = Icons.info_outline}) {
     final colorScheme = Theme.of(context).colorScheme;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(Icons.info_outline, size: 16, color: colorScheme.onSurfaceVariant),
+        Icon(icon, size: 16, color: colorScheme.onSurfaceVariant),
         const SizedBox(width: 10),
         Expanded(
           child: Text(

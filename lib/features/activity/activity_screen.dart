@@ -10,6 +10,7 @@ import '../../core/l10n/app_localizations.dart';
 import '../../core/services/services.dart';
 import '../../data/models/models.dart';
 import '../../shared/providers/providers.dart';
+import '../../shared/widgets/language_switcher.dart';
 import '../../shared/widgets/status_indicator.dart';
 
 /// A list read that answers honestly. [ApiService] folds a dropped connection,
@@ -91,7 +92,10 @@ class _ActivityScreenState extends State<ActivityScreen> {
     final l10n = AppLocalizations.of(context);
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(title: Text(l10n.activity)),
+      appBar: AppBar(
+        title: Text(l10n.activity),
+        actions: const [LanguageSwitcherAction()],
+      ),
       body: RefreshIndicator(
         onRefresh: _load,
         child: _loading

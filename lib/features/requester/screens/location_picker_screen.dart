@@ -12,6 +12,19 @@ import '../../../core/theme/app_colors.dart';
 import '../../../data/models/models.dart';
 import '../../../shared/providers/providers.dart';
 import '../../../shared/widgets/app_map.dart';
+import '../../../shared/widgets/language_switcher.dart';
+
+/// What the picker can honestly say about the user's own position. The three
+/// outcomes read very differently to him: a fix on its way is worth waiting
+/// for, a refused permission is his to clear, and a failed attempt is worth
+/// one more try. None of them is a reason to stop him picking a point by hand.
+enum _LocationFix { acquiring, denied, unavailable, available }
+
+extension on _LocationFix {
+  /// The attempt is over and it failed — never say "Getting location..." here.
+  bool get isBlocked =>
+      this == _LocationFix.denied || this == _LocationFix.unavailable;
+}
 
 /// Screen for selecting a location with a fixed center pin.
 /// The selection follows the map camera center; the address is reverse
@@ -198,6 +211,77 @@ class _LocationPickerScreenState extends State<LocationPickerScreen>
     _animatedMapMove(location.toLatLng(), 16);
   }
 
+  _LocationFix _fixState(AppState appState) {
+    if (appState.currentLocation != null) return _LocationFix.available;
+    // A retry in flight is a genuine "still acquiring" again, even right
+    // after a refusal — that is the one moment the waiting label is true.
+    if (appState.isLoading) return _LocationFix.acquiring;
+    if (appState.locationPermissionDenied) return _LocationFix.denied;
+    if (appState.lastLocationError != null) return _LocationFix.unavailable;
+    return _LocationFix.acquiring;
+  }
+
+  String _fixLabel(AppLocalizations l10n, _LocationFix fix) {
+    switch (fix) {
+      case _LocationFix.available:
+        return l10n.useMyCurrentLocation;
+      case _LocationFix.acquiring:
+        return l10n.gettingLocation;
+      case _LocationFix.denied:
+        return l10n.locationPermissionTitle;
+      case _LocationFix.unavailable:
+        return l10n.unableToGetLocation;
+    }
+  }
+
+  /// The "my location" controls must never be dead ends: whatever is wrong
+  /// with the fix, a tap leads somewhere the user can act.
+  void _onMyLocationPressed(_LocationFix fix) {
+    switch (fix) {
+      case _LocationFix.available:
+        _useCurrentLocation();
+        break;
+      case _LocationFix.denied:
+        _showLocationRemedy();
+        break;
+      case _LocationFix.unavailable:
+        _retryLocation();
+        break;
+      case _LocationFix.acquiring:
+        break;
+    }
+  }
+
+  /// The same sentence and the same way out the home screen offers on a
+  /// refusal, so the two screens never disagree about one denial.
+  void _showLocationRemedy() {
+    final l10n = AppLocalizations.of(context);
+    final appState = context.read<AppState>();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(l10n.locationPermissionMessage),
+        backgroundColor: AppColors.error,
+        action: SnackBarAction(
+          label: l10n.openSettings,
+          textColor: Colors.white,
+          onPressed: appState.openLocationSettings,
+        ),
+      ),
+    );
+  }
+
+  /// Ask for the fix again — after the user came back from the OS settings,
+  /// this is what turns the granted permission into a visible dot. The camera
+  /// follows only when a fix actually arrives, so a second failure leaves the
+  /// point he had already chosen alone.
+  Future<void> _retryLocation() async {
+    final appState = context.read<AppState>();
+    await appState.retryLocation();
+    if (!mounted) return;
+    final location = appState.currentLocation;
+    if (location != null) _animatedMapMove(location.toLatLng(), 16);
+  }
+
   void _confirm() {
     Navigator.of(context).pop(
       LocationModel(
@@ -215,6 +299,21 @@ class _LocationPickerScreenState extends State<LocationPickerScreen>
     final theme = Theme.of(context);
     final pinColor =
         widget.isDropoff ? AppColors.destinationMarker : AppColors.accent;
+    // The last GPS fix the app already holds. The picker never starts a stream
+    // of its own — it only draws the fix if there is one, so a denied
+    // permission simply leaves the map without a "you are here" dot. Which is
+    // why the reason for the missing dot has to be said out loud below.
+    final appState = context.watch<AppState>();
+    final myLocation = appState.currentLocation;
+    final fix = _fixState(appState);
+    // The pin is drawn over raster tiles whose colours we do not control:
+    // near-white land in the light theme, near-black under the dark filter.
+    // Neither Safety Orange nor the destination green holds an edge on its
+    // own, so the glyph carries a halo in the opposite polarity to the tiles
+    // beneath it — the same trick that keeps the OSM labels readable.
+    final haloColor = theme.brightness == Brightness.dark
+        ? Colors.white
+        : Colors.black.withValues(alpha: 0.55);
 
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
@@ -239,8 +338,23 @@ class _LocationPickerScreenState extends State<LocationPickerScreen>
                     flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
                   ),
                 ),
-                children: const [
-                  OsmTileLayer(),
+                children: [
+                  const OsmTileLayer(),
+
+                  // Where the user actually is. Without it the centre pin has
+                  // nothing to be read against, so the map gives no clue which
+                  // way to drag to reach your own car.
+                  if (myLocation != null)
+                    MarkerLayer(
+                      markers: [
+                        Marker(
+                          point: myLocation.toLatLng(),
+                          width: UserLocationMarker.size,
+                          height: UserLocationMarker.size,
+                          child: const UserLocationMarker(),
+                        ),
+                      ],
+                    ),
                 ],
               ),
 
@@ -250,12 +364,15 @@ class _LocationPickerScreenState extends State<LocationPickerScreen>
                   child: Stack(
                     alignment: Alignment.center,
                     children: [
+                      // The exact point under the pin's tip. The pin itself
+                      // floats above it and lifts while the map is moving.
                       Container(
-                        width: 8,
-                        height: 8,
+                        width: 12,
+                        height: 12,
                         decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.35),
+                          color: pinColor,
                           shape: BoxShape.circle,
+                          border: Border.all(color: haloColor, width: 2),
                         ),
                       ),
                       AnimatedSlide(
@@ -271,12 +388,17 @@ class _LocationPickerScreenState extends State<LocationPickerScreen>
                                 : Icons.location_on,
                             size: 48,
                             color: pinColor,
+                            // Lift first, then the halo over it: the two
+                            // passes of the same colour build the rim up to
+                            // full opacity without blowing out the glyph.
                             shadows: [
                               Shadow(
                                 color: Colors.black.withValues(alpha: 0.3),
                                 blurRadius: 8,
                                 offset: const Offset(0, 3),
                               ),
+                              Shadow(color: haloColor, blurRadius: 4),
+                              Shadow(color: haloColor, blurRadius: 4),
                             ],
                           ),
                         ),
@@ -286,35 +408,72 @@ class _LocationPickerScreenState extends State<LocationPickerScreen>
                 ),
               ),
 
-              // Back button
-              Positioned(
+              // Back button and the language toggle, at the start edge so they
+              // follow the text direction instead of colliding with the map
+              // controls once the app is in Arabic.
+              PositionedDirectional(
                 top: MediaQuery.of(context).padding.top + 16,
-                left: 16,
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.surface,
-                    shape: BoxShape.circle,
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.1),
-                        blurRadius: 10,
-                        offset: const Offset(0, 4),
+                start: 16,
+                child: Row(
+                  children: [
+                    Container(
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.surface,
+                        shape: BoxShape.circle,
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.1),
+                            blurRadius: 10,
+                            offset: const Offset(0, 4),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
-                  child: IconButton(
-                    icon: const Icon(Icons.arrow_back),
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
+                      child: IconButton(
+                        icon: const Icon(Icons.arrow_back),
+                        tooltip: l10n.goBack,
+                        onPressed: () => Navigator.of(context).pop(),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    const LanguageSwitcher(),
+                  ],
                 ),
               ),
 
-              // OpenStreetMap credit — the bottom panel owns the lower half of
-              // the screen, so the credit sits opposite the back button.
-              Positioned(
-                top: MediaQuery.of(context).padding.top + 30,
-                right: 16,
-                child: const OsmAttribution(),
+              // Map controls, and the OpenStreetMap credit beneath them. The
+              // bottom panel owns the lower half of the screen and grows with
+              // its content, so both have to live at the top — the recentre
+              // button especially, which must never end up under the sheet.
+              PositionedDirectional(
+                top: MediaQuery.of(context).padding.top + 16,
+                end: 16,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    FloatingActionButton.small(
+                      heroTag: 'picker-recenter',
+                      backgroundColor: theme.colorScheme.surface,
+                      tooltip: _fixLabel(l10n, fix),
+                      // Only a fix that is still coming leaves this inert;
+                      // a refusal makes it the shortcut to the remedy.
+                      onPressed: fix == _LocationFix.acquiring
+                          ? null
+                          : () => _onMyLocationPressed(fix),
+                      child: Icon(
+                        fix.isBlocked
+                            ? Icons.location_disabled
+                            : Icons.my_location,
+                        color: fix.isBlocked
+                            ? theme.colorScheme.error
+                            : fix == _LocationFix.available
+                                ? AppColors.accent
+                                : theme.disabledColor,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    const OsmAttribution(),
+                  ],
+                ),
               ),
 
               // Bottom panel
@@ -324,10 +483,19 @@ class _LocationPickerScreenState extends State<LocationPickerScreen>
                 bottom: 0,
                 child: ConstrainedBox(
                   constraints: BoxConstraints(
-                    maxHeight: math.max(160.0, constraints.maxHeight - 96),
+                    // Stop below the top control column rather than a fixed
+                    // 96: the status bar, the recentre button and the OSM
+                    // credit stacked under it reach further down than the
+                    // lone back button this cap was sized for, and the credit
+                    // has to stay visible however tall the sheet grows.
+                    maxHeight: math.max(
+                      160.0,
+                      constraints.maxHeight -
+                          (MediaQuery.of(context).padding.top + 102),
+                    ),
                   ),
                   child: SingleChildScrollView(
-                    child: _buildBottomPanel(context, l10n, theme),
+                    child: _buildBottomPanel(context, l10n, theme, fix),
                   ),
                 ),
               ),
@@ -338,10 +506,10 @@ class _LocationPickerScreenState extends State<LocationPickerScreen>
     );
   }
 
-  Widget _buildBottomPanel(
-      BuildContext context, AppLocalizations l10n, ThemeData theme) {
-    final appState = context.watch<AppState>();
-    final hasFix = appState.currentLocation != null;
+  Widget _buildBottomPanel(BuildContext context, AppLocalizations l10n,
+      ThemeData theme, _LocationFix fix) {
+    // Picking a point is pure map work — the camera centre, not the GPS — so
+    // confirming stays available with no location permission at all.
     final canConfirm = !_latInvalid && !_lngInvalid;
 
     return Container(
@@ -458,24 +626,30 @@ class _LocationPickerScreenState extends State<LocationPickerScreen>
 
           const SizedBox(height: 12),
 
-          // Use current location shortcut
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: hasFix ? _useCurrentLocation : null,
-              icon: const Icon(Icons.my_location, size: 20),
-              label: Text(
-                hasFix ? l10n.useMyCurrentLocation : l10n.gettingLocation,
-              ),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AppColors.accent,
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
+          // Use current location shortcut — or, once the attempt has failed,
+          // the reason and the way out in its place. A greyed button labelled
+          // "Getting location..." is a lie after a refusal, and leaves the
+          // user nothing to press.
+          if (fix.isBlocked)
+            _buildLocationNotice(context, l10n, theme, fix)
+          else
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: fix == _LocationFix.available
+                    ? _useCurrentLocation
+                    : null,
+                icon: const Icon(Icons.my_location, size: 20),
+                label: Text(_fixLabel(l10n, fix)),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.accent,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
                 ),
               ),
             ),
-          ),
 
           const SizedBox(height: 12),
 
@@ -556,6 +730,74 @@ class _LocationPickerScreenState extends State<LocationPickerScreen>
                 ),
               ),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Why there is no dot on the map, and the two ways out the home screen
+  /// already offers for the same denial. It explains, it never gates: the
+  /// map below keeps panning and the confirm button underneath stays live,
+  /// so a user who will not grant the permission can still place the pin by
+  /// hand and get a truck.
+  Widget _buildLocationNotice(BuildContext context, AppLocalizations l10n,
+      ThemeData theme, _LocationFix fix) {
+    final color = theme.colorScheme.error;
+    final denied = fix == _LocationFix.denied;
+
+    return Container(
+      padding: const EdgeInsetsDirectional.fromSTEB(14, 14, 14, 10),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.location_off, size: 20, color: color),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      l10n.locationPermissionTitle,
+                      style: theme.textTheme.titleMedium
+                          ?.copyWith(fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      denied
+                          ? l10n.locationPermissionMessage
+                          : l10n.unableToGetLocation,
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              // Settings only help when it is the permission that is in the
+              // way; a fix that merely failed just needs asking again.
+              if (denied)
+                TextButton(
+                  onPressed: () =>
+                      context.read<AppState>().openLocationSettings(),
+                  child: Text(l10n.openSettings),
+                ),
+              TextButton(
+                onPressed: _retryLocation,
+                child: Text(l10n.retry),
+              ),
+            ],
           ),
         ],
       ),

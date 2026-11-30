@@ -46,6 +46,8 @@ class AppLocalizations {
   String get appTagline => _translate('app_tagline');
   String get emergencyService => _translate('emergency_service');
   String get location => _translate('location');
+  String get changeLanguage => _translate('change_language');
+  String get moreOptions => _translate('more_options');
 
   // ==================== HOME SCREEN ====================
   String get iNeedHelp => _translate('i_need_help');
@@ -358,6 +360,7 @@ class AppLocalizations {
   String get call => _translate('call');
   String get arrivingInMinutes => _translate('arriving_in_minutes');
   String get minutesShort => _translate('minutes_short');
+  String get metersShort => _translate('meters_short');
   String get minimizeMap => _translate('minimize_map');
   String get maximizeMap => _translate('maximize_map');
   String get noProvidersNearby => _translate('no_providers_nearby');
@@ -509,6 +512,12 @@ class AppLocalizations {
   String acceptWithPrice(String price) =>
       _fill('accept_with_price', {'price': price});
 
+  /// Said on the tracking screen when the customer has stepped away from the
+  /// broken-down vehicle, so the two marks on the map are never read as one.
+  /// [distance] is already formatted and includes its unit.
+  String awayFromVehicle(String distance) =>
+      _fill('away_from_vehicle', {'distance': distance});
+
   /// Body shared through share_plus. [status] is a customer-facing trip state.
   String shareTripMessage({
     required String status,
@@ -577,6 +586,8 @@ class AppLocalizations {
     'emergency': 'EMERGENCY',
 
     // App General
+    'change_language': 'Change language',
+    'more_options': 'More options',
     'app_name': 'SAAED',
     'app_tagline': 'Emergency Towing Service',
     'emergency_service': '24/7 Emergency Service',
@@ -870,6 +881,8 @@ class AppLocalizations {
     'call': 'Call',
     'arriving_in_minutes': 'Arriving in',
     'minutes_short': 'min',
+    'meters_short': 'm',
+    'away_from_vehicle': "You're about {distance} from your vehicle",
     'minimize_map': 'Minimize map',
     'maximize_map': 'Maximize map',
     'no_providers_nearby': 'No providers nearby right now',
@@ -1031,6 +1044,8 @@ class AppLocalizations {
     'emergency': 'طوارئ',
 
     // App General
+    'change_language': 'تغيير اللغة',
+    'more_options': 'المزيد من الخيارات',
     'app_name': 'ساعد',
     'app_tagline': 'خدمة السحب الطارئة',
     'emergency_service': 'خدمة طوارئ 24/7',
@@ -1324,6 +1339,8 @@ class AppLocalizations {
     'call': 'اتصال',
     'arriving_in_minutes': 'يصل خلال',
     'minutes_short': 'د',
+    'meters_short': 'م',
+    'away_from_vehicle': 'تبعد حوالي {distance} عن مركبتك',
     'minimize_map': 'تصغير الخريطة',
     'maximize_map': 'تكبير الخريطة',
     'no_providers_nearby': 'لا يوجد مزودو خدمة قريبون حالياً',

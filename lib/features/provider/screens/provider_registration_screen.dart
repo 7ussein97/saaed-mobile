@@ -4,6 +4,7 @@ import '../../../core/l10n/app_localizations.dart';
 import '../../../core/services/services.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../shared/providers/providers.dart';
+import '../../../shared/widgets/language_switcher.dart';
 import 'provider_home_screen.dart';
 
 /// "Complete your provider profile" screen. The phone is already verified at
@@ -133,6 +134,7 @@ class _ProviderRegistrationScreenState extends State<ProviderRegistrationScreen>
             fontWeight: FontWeight.w600,
           ),
         ),
+        actions: const [LanguageSwitcherAction()],
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
@@ -358,7 +360,18 @@ class _ProviderRegistrationScreenState extends State<ProviderRegistrationScreen>
                               Text(
                                 appState.currentLocation != null
                                     ? '${appState.currentLocation!.latitude.toStringAsFixed(4)}, ${appState.currentLocation!.longitude.toStringAsFixed(4)}'
-                                    : l10n.gettingLocation,
+                                    // "Getting location..." is only honest
+                                    // while an attempt is in flight. A refused
+                                    // permission never resolves, so repeating
+                                    // it would leave the applicant waiting on
+                                    // a fix that is never coming.
+                                    : appState.isLoading
+                                        ? l10n.gettingLocation
+                                        : appState.locationPermissionDenied
+                                            ? l10n.locationPermissionMessage
+                                            : appState.lastLocationError != null
+                                                ? l10n.unableToGetLocation
+                                                : l10n.gettingLocation,
                                 style: TextStyle(
                                   fontSize: 12,
                                   color: AppColors.info.withValues(alpha: 0.8),

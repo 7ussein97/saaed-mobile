@@ -812,70 +812,111 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
 
   /// Quiet secondary route out of the customer flow. A customer is never asked
   /// to pick a role, so this is where becoming (or returning to) a provider
-  /// lives when this screen is the root.
+  /// lives when this screen is the root — and, since the top bar has no width
+  /// left for it beside the map controls, where the language switch lives too.
   void _openSecondaryActions() {
-    final l10n = AppLocalizations.of(context);
     final auth = context.read<AuthService>();
     showModalBottomSheet<void>(
       context: context,
-      builder: (sheetContext) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const _SheetHandle(),
-            const SizedBox(height: 4),
-            ListTile(
-              contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
-              leading: Icon(Icons.directions_car,
-                  color: Theme.of(sheetContext).colorScheme.primary),
-              title: Text(l10n.myVehicles),
-              trailing: const Icon(Icons.chevron_right, size: 20),
-              onTap: () {
-                Navigator.of(sheetContext).pop();
-                _openCoverageArea(const VehiclesScreen());
-              },
+      builder: (sheetContext) {
+        // Resolved against the sheet's own context: switching the language
+        // from the first row leaves the sheet standing, and it has to come
+        // back relabelled and flipped rather than frozen in the old locale.
+        final l10n = AppLocalizations.of(sheetContext);
+        return SafeArea(
+          // A short phone caps a plain bottom sheet at 9/16 of its height,
+          // which this list reaches at a large text scale.
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const _SheetHandle(),
+                const SizedBox(height: 4),
+                ListTile(
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+                  leading: Icon(Icons.language,
+                      color: Theme.of(sheetContext).colorScheme.primary),
+                  title: Text(l10n.changeLanguage),
+                  // The switcher itself, not a stand-in for it: the same pill
+                  // the customer taps on every other screen.
+                  trailing: const LanguageSwitcher(),
+                  onTap: () =>
+                      sheetContext.read<LocaleProvider>().toggleLocale(),
+                ),
+                ListTile(
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+                  leading: Icon(Icons.history,
+                      color: Theme.of(sheetContext).colorScheme.primary),
+                  title: Text(l10n.activity),
+                  trailing: const Icon(Icons.chevron_right, size: 20),
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    _openActivity();
+                  },
+                ),
+                const Divider(height: 16, indent: 20, endIndent: 20),
+                ListTile(
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+                  leading: Icon(Icons.directions_car,
+                      color: Theme.of(sheetContext).colorScheme.primary),
+                  title: Text(l10n.myVehicles),
+                  trailing: const Icon(Icons.chevron_right, size: 20),
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    _openCoverageArea(const VehiclesScreen());
+                  },
+                ),
+                ListTile(
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+                  leading: Icon(Icons.verified_user,
+                      color: Theme.of(sheetContext).colorScheme.primary),
+                  title: Text(l10n.myInsurance),
+                  subtitle: Text(
+                    l10n.youPayNothing,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  trailing: const Icon(Icons.chevron_right, size: 20),
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    _openCoverageArea(const CoverageScreen());
+                  },
+                ),
+                const Divider(height: 16, indent: 20, endIndent: 20),
+                ListTile(
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+                  leading: Icon(Icons.local_shipping,
+                      color: Theme.of(sheetContext).colorScheme.primary),
+                  title: Text(
+                    auth.hasProviderProfile
+                        ? l10n.imAProvider
+                        : l10n.becomeAProvider,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  trailing: const Icon(Icons.chevron_right, size: 20),
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    _goProvider(auth);
+                  },
+                ),
+                const SizedBox(height: 8),
+              ],
             ),
-            ListTile(
-              contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
-              leading: Icon(Icons.verified_user,
-                  color: Theme.of(sheetContext).colorScheme.primary),
-              title: Text(l10n.myInsurance),
-              subtitle: Text(
-                l10n.youPayNothing,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              trailing: const Icon(Icons.chevron_right, size: 20),
-              onTap: () {
-                Navigator.of(sheetContext).pop();
-                _openCoverageArea(const CoverageScreen());
-              },
-            ),
-            const Divider(height: 16, indent: 20, endIndent: 20),
-            ListTile(
-              contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
-              leading: Icon(Icons.local_shipping,
-                  color: Theme.of(sheetContext).colorScheme.primary),
-              title: Text(
-                auth.hasProviderProfile
-                    ? l10n.imAProvider
-                    : l10n.becomeAProvider,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              trailing: const Icon(Icons.chevron_right, size: 20),
-              onTap: () {
-                Navigator.of(sheetContext).pop();
-                _goProvider(auth);
-              },
-            ),
-            const SizedBox(height: 8),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
+    );
+  }
+
+  void _openActivity() {
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const ActivityScreen()),
     );
   }
 
@@ -973,13 +1014,19 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
     final l10n = AppLocalizations.of(context);
     final colorScheme = Theme.of(context).colorScheme;
     final canPop = Navigator.of(context).canPop();
+    final hasApiError = appState.apiError != null;
+    // The band between the 16dp gutters is 328dp on a 360dp phone, and the
+    // EMERGENCY pill alone takes ~130 of it in English. That pays for the
+    // wordmark and two circles, no more — so the language switch moved into
+    // the secondary-actions sheet, and the way into that sheet takes the end
+    // slot whenever the leading one owes the customer a back arrow.
     return Row(
       children: [
         // Root of the customer flow (the usual case now) → a quiet menu
         // instead of a back arrow that would lead nowhere.
         _circleButton(
           icon: canPop ? Icons.arrow_back : Icons.more_horiz,
-          tooltip: canPop ? l10n.goBack : null,
+          tooltip: canPop ? l10n.goBack : l10n.moreOptions,
           onTap: () {
             if (canPop) {
               Navigator.of(context).pop();
@@ -994,27 +1041,39 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
         Expanded(
           child: Align(
             alignment: AlignmentDirectional.centerStart,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-              decoration: BoxDecoration(
-                color: colorScheme.primary,
-                borderRadius: BorderRadius.circular(100),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Color(0x33000000),
-                    blurRadius: 8,
-                    offset: Offset(0, 2),
+            child: Stack(
+              children: [
+                Container(
+                  padding: EdgeInsetsDirectional.only(
+                    start: 14,
+                    // The connectivity dot is parked in this padding instead
+                    // of the text run, so a dropped connection never costs
+                    // the wordmark a letter.
+                    end: hasApiError ? 22 : 14,
+                    top: 9,
+                    bottom: 9,
                   ),
-                ],
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Flexible(
+                  decoration: BoxDecoration(
+                    color: colorScheme.primary,
+                    borderRadius: BorderRadius.circular(100),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x33000000),
+                        blurRadius: 8,
+                        offset: Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  // A brand cut down to a glyph and an ellipsis is worse than
+                  // a small one: on anything narrower than the budget above,
+                  // the wordmark shrinks rather than truncates.
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: AlignmentDirectional.centerStart,
                     child: Text(
                       l10n.appName,
                       maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      softWrap: false,
                       style: TextStyle(
                         color: colorScheme.onPrimary,
                         fontSize: 15,
@@ -1023,34 +1082,49 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
                       ),
                     ),
                   ),
-                  // A bad connection gets a dot here and the full sentence —
-                  // with the way to fix it — in the panel below. The top bar
-                  // stays down to the two things a stranded driver reaches for.
-                  if (appState.apiError != null) ...[
-                    const SizedBox(width: 8),
-                    Container(
-                      width: 8,
-                      height: 8,
-                      decoration: BoxDecoration(
-                        color: colorScheme.onPrimary,
-                        shape: BoxShape.circle,
+                ),
+                // A bad connection gets a dot here and the full sentence —
+                // with the way to fix it — in the panel below. The top bar
+                // stays down to the two things a stranded driver reaches for.
+                if (hasApiError)
+                  PositionedDirectional(
+                    end: 6,
+                    top: 0,
+                    bottom: 0,
+                    // widthFactor: the dot is centred on the pill's height,
+                    // not stretched across what is left of its width.
+                    child: Center(
+                      widthFactor: 1,
+                      child: Container(
+                        width: 8,
+                        height: 8,
+                        decoration: BoxDecoration(
+                          color: colorScheme.onPrimary,
+                          shape: BoxShape.circle,
+                        ),
                       ),
                     ),
-                  ],
-                ],
-              ),
+                  ),
+              ],
             ),
           ),
         ),
         const SizedBox(width: 8),
-        // Activity / history
-        _circleButton(
-          icon: Icons.history,
-          tooltip: l10n.activity,
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const ActivityScreen()),
+        // The sheet is the only way to the language switch now, so it has to
+        // stay reachable when the leading slot is spoken for; the activity
+        // shortcut is listed inside it either way.
+        if (canPop)
+          _circleButton(
+            icon: Icons.more_horiz,
+            tooltip: l10n.moreOptions,
+            onTap: _openSecondaryActions,
+          )
+        else
+          _circleButton(
+            icon: Icons.history,
+            tooltip: l10n.activity,
+            onTap: _openActivity,
           ),
-        ),
         const SizedBox(width: 8),
         // EMERGENCY shortcut — the 9999 call, kept deliberately smaller than
         // the dispatch button below so only one thing on screen shouts.
@@ -1462,6 +1536,21 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
     );
   }
 
+  /// What to show in place of an address when there is no fix yet.
+  ///
+  /// "Getting location..." is only true while an attempt is actually running.
+  /// Once the permission was refused, or the attempt failed for another reason,
+  /// repeating it reads as a spinner that never resolves and leaves the
+  /// customer waiting on something that will never arrive. The denied case gets
+  /// the banner above this panel for the remedy, so the line itself only has to
+  /// stop lying.
+  String _noFixLabel(AppLocalizations l10n, AppState appState) {
+    if (appState.isLoading) return l10n.gettingLocation;
+    if (appState.locationPermissionDenied) return l10n.locationPermissionTitle;
+    if (appState.lastLocationError != null) return l10n.unableToGetLocation;
+    return l10n.gettingLocation;
+  }
+
   Widget _buildBottomPanel(
     BuildContext context,
     AppState appState,
@@ -1584,7 +1673,7 @@ class _RequesterHomeScreenState extends State<RequesterHomeScreen> {
                                   pickup != null
                                       ? (pickup.address ??
                                           '${pickup.latitude.toStringAsFixed(4)}, ${pickup.longitude.toStringAsFixed(4)}')
-                                      : l10n.gettingLocation,
+                                      : _noFixLabel(l10n, appState),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: theme.textTheme.titleMedium

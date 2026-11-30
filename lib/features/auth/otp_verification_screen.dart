@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../../core/l10n/app_localizations.dart';
 import '../../core/services/services.dart';
 import '../../core/theme/app_colors.dart';
+import '../../shared/widgets/language_switcher.dart';
 
 /// Phone verification via OTP.
 ///
@@ -106,6 +107,7 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
         backgroundColor: Colors.transparent,
         elevation: 0,
         foregroundColor: colorScheme.onSurface,
+        actions: const [LanguageSwitcherAction()],
       ),
       body: SafeArea(
         child: SingleChildScrollView(

@@ -8,6 +8,7 @@ import '../../../core/l10n/app_localizations.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../data/models/models.dart';
 import '../../../shared/providers/providers.dart';
+import '../../../shared/widgets/language_switcher.dart';
 import '../../requester/screens/location_picker_screen.dart';
 import '../widgets/coverage_banner.dart';
 import 'active_job_screen.dart'
@@ -183,7 +184,7 @@ class _ServiceInProgressScreenState extends State<ServiceInProgressScreen> {
                 onPressed: () => openCustomerChat(context, state, job),
                 tooltip: l10n.chatWithCustomer,
               ),
-              const SizedBox(width: 4),
+              const LanguageSwitcherAction(),
             ],
           ),
           body: SafeArea(

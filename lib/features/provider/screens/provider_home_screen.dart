@@ -508,6 +508,8 @@ class _ProviderHomeScreenState extends State<ProviderHomeScreen> {
               ),
             ),
 
+          const LanguageSwitcher(),
+
           // Activity / job history
           if (state.currentProvider != null)
             IconButton(

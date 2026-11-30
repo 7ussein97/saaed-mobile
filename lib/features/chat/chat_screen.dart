@@ -9,6 +9,7 @@ import '../../core/services/api_service.dart';
 import '../../core/services/realtime_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../data/models/models.dart';
+import '../../shared/widgets/language_switcher.dart';
 
 /// In-app chat between the customer and the assigned provider for one request.
 ///
@@ -216,7 +217,10 @@ class _ChatScreenState extends State<ChatScreen> {
 
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(title: Text(title)),
+      appBar: AppBar(
+        title: Text(title),
+        actions: const [LanguageSwitcherAction()],
+      ),
       body: SafeArea(
         child: Column(
           children: [

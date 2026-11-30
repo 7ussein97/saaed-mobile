@@ -9,6 +9,7 @@ import '../../../core/l10n/app_localizations.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../data/models/models.dart';
 import '../../../shared/providers/providers.dart';
+import '../../../shared/widgets/language_switcher.dart';
 
 /// A list read that answers honestly. ApiService folds a dropped connection,
 /// a 401 and a 500 into the same empty list, so a screen that calls it would
@@ -133,7 +134,10 @@ class _VehiclesScreenState extends State<VehiclesScreen> {
     final l10n = AppLocalizations.of(context);
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(title: Text(l10n.myVehicles)),
+      appBar: AppBar(
+        title: Text(l10n.myVehicles),
+        actions: const [LanguageSwitcherAction()],
+      ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _openForm(),
         backgroundColor: AppColors.primary,

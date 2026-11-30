@@ -198,6 +198,7 @@ class _CoverageScreenState extends State<CoverageScreen> {
               if (mounted) await _load();
             },
           ),
+          const LanguageSwitcherAction(),
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(

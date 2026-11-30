@@ -401,6 +401,8 @@ class _AppMapState extends State<AppMap> with TickerProviderStateMixin {
       _animateToLocation(widget.providerLocation!.toLatLng());
     } else if (widget.userLocation != null) {
       _animateToLocation(widget.userLocation!.toLatLng());
+    } else if (widget.pickupLocation != null) {
+      _animateToLocation(widget.pickupLocation!.toLatLng());
     }
   }
 
@@ -664,9 +666,9 @@ class _AppMapState extends State<AppMap> with TickerProviderStateMixin {
       markers.add(
         Marker(
           point: widget.userLocation!.toLatLng(),
-          width: 50,
-          height: 50,
-          child: const _UserMarker(),
+          width: UserLocationMarker.size,
+          height: UserLocationMarker.size,
+          child: const UserLocationMarker(),
         ),
       );
     }
@@ -738,6 +740,10 @@ class _PickupMarker extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.accent,
         shape: BoxShape.circle,
+        // Safety Orange carries ~2:1 against the near-white land of the light
+        // OSM tiles, so the pin needs the same white rim the drop-off flag has
+        // to hold an edge over whatever it lands on.
+        border: Border.all(color: Colors.white, width: 2),
         boxShadow: [
           BoxShadow(
             color: AppColors.accent.withValues(alpha: 0.4),
@@ -785,9 +791,17 @@ class _DropoffMarker extends StatelessWidget {
   }
 }
 
-/// User location marker widget
-class _UserMarker extends StatelessWidget {
-  const _UserMarker();
+/// The "you are here" marker: a navy dot inside a white ring and a soft halo.
+///
+/// Public because the location picker draws the same dot on its own map — the
+/// reference point the centre pin is being moved relative to — and the two
+/// maps have to agree on what the user's own position looks like.
+class UserLocationMarker extends StatelessWidget {
+  /// Side of the square the marker paints into. Matches the [Marker] box it is
+  /// placed in so the halo is not clipped.
+  static const double size = 50;
+
+  const UserLocationMarker({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -796,8 +810,8 @@ class _UserMarker extends StatelessWidget {
       children: [
         // Pulse animation ring
         Container(
-          width: 50,
-          height: 50,
+          width: size,
+          height: size,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             color: AppColors.userMarker.withValues(alpha: 0.2),
@@ -842,6 +856,7 @@ class _ProviderMarker extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.providerMarker,
         shape: BoxShape.circle,
+        border: Border.all(color: Colors.white, width: 2),
         boxShadow: [
           BoxShadow(
             color: AppColors.providerMarker.withValues(alpha: 0.4),

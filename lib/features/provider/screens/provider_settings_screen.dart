@@ -170,6 +170,7 @@ class _ProviderSettingsScreenState extends State<ProviderSettingsScreen> {
         title: Text(l10n.settings),
         backgroundColor: Theme.of(context).colorScheme.surface,
         elevation: 0,
+        actions: const [LanguageSwitcherAction()],
       ),
       body: SafeArea(
         child: Form(
