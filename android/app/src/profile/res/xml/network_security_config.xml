@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  PROFILE BUILDS ONLY. Mirrors src/debug/res/xml/network_security_config.xml so
+  a `flutter run --profile` on a real phone can still reach the dev backend over
+  plain http:// on the LAN. There is no src/release source set, so release
+  builds keep Android's HTTPS-only default.
+
+  Permitting cleartext broadly (rather than pinning one address) keeps working
+  when the machine's DHCP address changes.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

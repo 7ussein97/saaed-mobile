@@ -4,4 +4,12 @@
          to allow setting breakpoints, to provide hot reload, etc.
     -->
     <uses-permission android:name="android.permission.INTERNET"/>
+
+    <!--
+      Merged into PROFILE builds only. Profile APKs do not pick up src/debug, so
+      without this they get Android's HTTPS-only default and every call to the
+      plain-http dev backend fails silently. Release is unaffected: there is no
+      src/release source set, so release keeps the HTTPS-only default.
+    -->
+    <application android:networkSecurityConfig="@xml/network_security_config" />
 </manifest>
